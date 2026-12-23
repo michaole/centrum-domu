@@ -672,6 +672,7 @@ const longToday = () => cap(fmtDate(S.today, { weekday: 'long', day: 'numeric', 
 
 function welcomeView() {
   return html`<header class="page-head"><div><p class="eyebrow">${longToday()}</p><h1>Witaj w domu</h1></div></header>
+  ${haSection()}
   <section class="panel welcome">
     <h2>Dom, samochód i sprzęty w jednym miejscu</h2>
     <p class="muted">Zacznij od dodania rzeczy, o które dbasz. Każda może mieć powtarzalne zadania (serwis, przeglądy, odkamienianie) i części, których trzymasz zapas (filtry, wycieraczki, baterie).</p>
@@ -679,6 +680,7 @@ function welcomeView() {
       <li>Zadania mają termin w dniach, a w samochodzie także w kilometrach.</li>
       <li>Koszt wpisany przy zadaniu trafia do Wydatków i do pliku budżetu.</li>
       <li>W Ustawieniach podłączysz kalendarz rodzinny z iCloud lub Google.</li>
+      ${S.ha_connected && !S.settings.ha_entities.length ? html`<li>Stan bramy i innych urządzeń: wybierz je w <a href="#/settings">Ustawieniach</a>, w części Home Assistant.</li>` : ''}
     </ul>
     <div class="actions">
       <button class="btn primary" data-act="new-item">Dodaj pierwszą rzecz</button>
