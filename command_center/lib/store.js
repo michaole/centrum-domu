@@ -56,6 +56,9 @@ const SETTINGS_DEFAULTS = {
   timetable: cleanTimetable({}),
   waste: cleanWaste({}),
   ha_entities: [],
+  ha_weather: '',          // empty = the first weather entity Home Assistant has
+  wall_night_from: '22:00', // the wall screen is dimmed between these; empty = never
+  wall_night_to: '06:00',
 };
 
 const JSON_SETTINGS = new Set(['calendars', 'timetable', 'waste', 'ha_entities']);
@@ -64,6 +67,8 @@ function cleanEntities(list) {
   const ids = (Array.isArray(list) ? list : []).map((e) => String(e ?? '').trim().toLowerCase()).filter((e) => ENTITY_RE.test(e));
   return [...new Set(ids)].slice(0, 12);
 }
+const cleanWeather = (v) => (/^weather\.[a-z0-9_]+$/.test(String(v ?? '').trim()) ? String(v).trim() : '');
+const cleanTime = (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v ?? '')) ? v : '');
 function cleanWaste(w) {
   return Object.fromEntries(['town', 'district', 'street', 'number'].map((k) => [k, String(w?.[k] ?? '').trim().slice(0, 80)]));
 }
@@ -163,6 +168,10 @@ export function createStore(db) {
         stmt.run(key, JSON.stringify(cals));
       } else if (key === 'ha_entities') {
         stmt.run(key, JSON.stringify(cleanEntities(data.ha_entities)));
+      } else if (key === 'ha_weather') {
+        stmt.run(key, cleanWeather(data.ha_weather));
+      } else if (key === 'wall_night_from' || key === 'wall_night_to') {
+        stmt.run(key, cleanTime(data[key]));
       } else if (key === 'waste') {
         stmt.run(key, JSON.stringify(cleanWaste(data.waste)));
       } else if (key === 'timetable') {

@@ -1,4 +1,5 @@
 import { addDays, addMonths, parseDay, daysBetween, RANK, UNITS } from './shared/schedule.js';
+import { isNight, wasteNotice } from './shared/wall.js';
 
 /* ---------- tiny helpers ---------- */
 
@@ -46,6 +47,10 @@ let healthPerson = null;
 let haData = null;            // last /api/ha answer: { connected, entities, error }
 let haFailed = false;         // the last poll did not reach the app server
 let haList = null;            // entity ids + names for the settings picker
+let weather = null;           // last /api/weather answer: { connected, entity, now, days, error }
+let weatherAt = 0;            // when it was last asked for
+let offlineSince = null;      // 'HH:MM' of the first failed refresh, while the server is unreachable
+let wallAwakeUntil = 0;       // a tap at night lifts the dimming until then
 
 // The Spending tab is switched off for now; costs are still recorded and shown per thing.
 const SPENDING_ENABLED = false;
@@ -145,17 +150,21 @@ async function attempt(fn) {
   }
 }
 
+const EVENTS_FRESH_MS = 10 * 60 * 1000;
 function loadEvents(from, to, { refresh = false } = {}) {
   if (!S.settings.calendars.length) return { events: [], errors: [], none: true };
   const key = `${from}|${to}`;
   const hit = events.get(key);
-  if (hit && !refresh) return hit === 'pending' ? null : hit;
-  events.set(key, 'pending');
+  if (hit === 'pending') return null;
+  if (hit && !refresh && Date.now() - hit.at < EVENTS_FRESH_MS) return hit;
+  // An old answer stays on screen while a new one loads.
+  if (hit && !refresh) hit.at = Date.now();
+  else events.set(key, 'pending');
   api('GET', `api/events?from=${from}&to=${to}${refresh ? '&refresh' : ''}`)
-    .then((r) => events.set(key, r))
-    .catch((e) => events.set(key, { events: [], errors: [e.message] }))
-    .finally(render);
-  return null;
+    .then((r) => events.set(key, { ...r, at: Date.now() }))
+    .catch((e) => { if (events.get(key) === 'pending') events.set(key, { events: [], errors: [e.message], at: Date.now() }); })
+    .finally(() => { if (['today', 'wall', 'calendar'].includes(route().name)) render(); });
+  return hit && !refresh ? hit : null;
 }
 
 /* ---------- toast ---------- */
@@ -606,7 +615,7 @@ function dayEntries(from, to, evs) {
     if (e.allDay) {
       for (let d = e.start; d < e.end && d <= to; d = addDays(d, 1)) put(d, { kind: 'event', title: e.title, allDay: true, color: e.color, where: e.location });
     } else {
-      put(e.start.slice(0, 10), { kind: 'event', title: e.title, time: e.start.slice(11, 16), color: e.color, where: e.location });
+      put(e.start.slice(0, 10), { kind: 'event', title: e.title, time: e.start.slice(11, 16), end: e.end, color: e.color, where: e.location });
     }
   }
   for (const d of S.waste?.dates || []) {
@@ -672,6 +681,9 @@ const longToday = () => cap(fmtDate(S.today, { weekday: 'long', day: 'numeric', 
 
 function welcomeView() {
   return html`<header class="page-head"><div><p class="eyebrow">${longToday()}</p><h1>Witaj w domu</h1></div></header>
+  ${wasteAlert()}
+  ${weatherSection()}
+  ${haSection()}
   <section class="panel welcome">
     <h2>Dom, samochód i sprzęty w jednym miejscu</h2>
     <p class="muted">Zacznij od dodania rzeczy, o które dbasz. Każda może mieć powtarzalne zadania (serwis, przeglądy, odkamienianie) i części, których trzymasz zapas (filtry, wycieraczki, baterie).</p>
@@ -679,6 +691,7 @@ function welcomeView() {
       <li>Zadania mają termin w dniach, a w samochodzie także w kilometrach.</li>
       <li>Koszt wpisany przy zadaniu trafia do Wydatków i do pliku budżetu.</li>
       <li>W Ustawieniach podłączysz kalendarz rodzinny z iCloud lub Google.</li>
+      ${S.ha_connected && !S.settings.ha_entities.length ? html`<li>Stan bramy i innych urządzeń: wybierz je w <a href="#/settings">Ustawieniach</a>, w części Home Assistant.</li>` : ''}
     </ul>
     <div class="actions">
       <button class="btn primary" data-act="new-item">Dodaj pierwszą rzecz</button>
@@ -703,11 +716,13 @@ function todayView() {
   return html`<header class="page-head">
     <div><p class="eyebrow">${longToday()}</p><h1>${greeting}</h1></div>
     <div class="actions">
+      <button class="btn" data-act="wall-on">Tryb na ścianę</button>
       <button class="btn ${SPENDING_ENABLED ? '' : 'primary'}" data-act="new-task">Nowe zadanie</button>
       ${SPENDING_ENABLED ? html`<button class="btn primary" data-act="new-expense">Dodaj wydatek</button>` : ''}
     </div>
   </header>
   ${wasteAlert()}
+  ${weatherSection()}
   ${haSection()}
   <div class="summary ${SPENDING_ENABLED ? '' : 'three'}">
     <a class="stat ${overdue ? 'overdue' : ''}" href="#/tasks"><span class="value">${overdue}</span><span class="label">Zaległe</span></a>
@@ -806,21 +821,16 @@ function carsView() {
 
 const wasteChips = (types) => html`<span class="waste-types">${types.map((t) => html`<span class="waste-type" style="--c:${esc(t.color)}">${t.name}</span>`)}</span>`;
 
-// "Jutro wywóz" banner: the next collection today or tomorrow, if any.
-function wasteAlert() {
-  const w = S.waste;
-  if (!w?.dates.length) return '';
-  const tomorrow = addDays(S.today, 1);
-  const next = w.dates.find((d) => d.date === S.today || d.date === tomorrow);
-  if (!next) return '';
-  const isToday = next.date === S.today;
-  const pickup = next.types.filter((t) => !t.name.startsWith('Opłata'));
-  const fee = next.types.some((t) => t.name.startsWith('Opłata'));
-  return html`<section class="waste-alert">
-    <strong>${isToday ? 'Dziś' : 'Jutro'} ${pickup.length ? 'wywóz' : ''}</strong>
-    ${pickup.length ? wasteChips(pickup) : ''}
-    ${fee ? html`<span class="muted">${isToday ? 'Dziś' : 'Jutro'} mija termin płatności za śmieci</span>` : ''}
-    ${pickup.length && !isToday ? html`<span class="muted">Wystaw pojemniki wieczorem.</span>` : ''}
+// "Jutro: plastik" banner: large in the evening before and on the morning of a collection.
+function wasteAlert({ bigOnly = false } = {}) {
+  const w = wasteNotice(S.waste?.dates || [], S.today, nowHM());
+  if (!w || (bigOnly && !w.big)) return '';
+  const day = { today: 'Dziś', tomorrow: 'Jutro' };
+  return html`<section class="waste-alert ${w.big ? 'big' : ''}">
+    ${w.when ? html`<span class="waste-dots">${w.types.map((t) => html`<i style="--c:${esc(t.color)}"></i>`)}</span>
+      <strong>${day[w.when]}: ${w.types.map((t) => t.name.toLowerCase()).join(', ')}</strong>` : ''}
+    ${w.when === 'tomorrow' && !bigOnly ? html`<span class="muted">Wystaw pojemniki wieczorem.</span>` : ''}
+    ${w.fee ? html`<span class="muted">${day[w.fee]} mija termin płatności za śmieci</span>` : ''}
   </section>`;
 }
 
@@ -905,7 +915,7 @@ function haSection() {
 
 // Polls every 15 s while the Today screen is visible; redraws only the tiles.
 async function pollHa() {
-  if (!S?.settings.ha_entities.length || document.hidden || route().name !== 'today') return;
+  if (!S?.settings.ha_entities.length || document.hidden || !['today', 'wall'].includes(route().name)) return;
   try {
     haData = await api('GET', 'api/ha');
     haFailed = false;
@@ -914,6 +924,7 @@ async function pollHa() {
   }
   const el = $('#ha-section');
   if (el) el.innerHTML = haTilesHtml().s;
+  fitWall();
 }
 setInterval(pollHa, 15 * 1000);
 
@@ -941,13 +952,181 @@ function haSettingsPanel() {
     </div>
     <div id="ha-rows">${s.ha_entities.map((id, i) => haEntityRow(id, i))}</div>
     <datalist id="ha-entity-list"></datalist>
+    ${S.ha_connected ? html`<div class="fields">${fieldHtml({ name: 'ha_weather', label: 'Pogoda na ekranie „Dziś”', type: 'select',
+      options: [['', 'Wybierz automatycznie'], ...(s.ha_weather ? [[s.ha_weather, s.ha_weather]] : [])] }, s.ha_weather)}</div>` : ''}
   </section>`;
 }
 
 function fillHaList() {
   const dl = $('#ha-entity-list');
-  if (dl && haList) dl.innerHTML = haList.map((e) => html`<option value="${e.entity_id}">${e.name}</option>`.s).join('');
+  if (!dl || !haList) return;
+  const isWeather = (e) => e.entity_id.startsWith('weather.');
+  dl.innerHTML = haList.filter((e) => !isWeather(e)).map((e) => html`<option value="${e.entity_id}">${e.name}</option>`.s).join('');
+  const select = $('#f-ha_weather');
+  for (const e of haList.filter(isWeather)) {
+    const known = [...select.options].find((o) => o.value === e.entity_id);
+    if (known) known.textContent = e.name;
+    else select.add(new Option(e.name, e.entity_id));
+  }
 }
+
+/* ---------- weather (from Home Assistant) ---------- */
+
+const CLOUD = '<path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 11.1 3.5 3.5 0 0 0 7 18z"/>';
+const HIGH_CLOUD = '<path d="M7 14h10a3.7 3.7 0 0 0 .5-7.4A5.6 5.6 0 0 0 6.8 7.6 3.2 3.2 0 0 0 7 14z"/>';
+const WEATHER_ICONS = {
+  sun: '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>',
+  partly: '<path d="M8 3v1.5M3.8 4.8l1 1M2 9h1.5M12.2 4.8l-1 1M5 10.5A3.2 3.2 0 0 1 10.9 8"/><path d="M9 19h8.5a3.5 3.5 0 0 0 .4-7A5 5 0 0 0 8.4 13 3 3 0 0 0 9 19z"/>',
+  cloud: CLOUD,
+  rain: `${HIGH_CLOUD}<path d="M8 17.5 7 20.5M12.5 17.5l-1 3M17 17.5l-1 3"/>`,
+  snow: `${HIGH_CLOUD}<path d="M8 17.5v.01M12 19v.01M16 17.5v.01M8 21v.01M16 21v.01" stroke-width="2.6"/>`,
+  storm: `${HIGH_CLOUD}<path d="m12.8 15.5-2.6 3.3h3.6l-2.4 3.2"/>`,
+  fog: '<path d="M4 8h16M6 12h12M4 16h16M8 20h8M9 4h6"/>',
+  wind: '<path d="M3 9h11a3 3 0 1 0-2.8-4M3 13h15.5a2.7 2.7 0 1 1-2.5 3.7M3 17h8a2.2 2.2 0 1 1-2 3"/>',
+  alert: '<path d="M12 4 2.8 20h18.4z"/><path d="M12 10v4.5M12 17.3v.01"/>',
+};
+// Home Assistant's fixed list of weather conditions.
+const WEATHER = {
+  sunny: ['Słonecznie', 'sun'], 'clear-night': ['Bezchmurnie', 'moon'], partlycloudy: ['Przejaśnienia', 'partly'],
+  cloudy: ['Pochmurno', 'cloud'], fog: ['Mgła', 'fog'], rainy: ['Deszcz', 'rain'], pouring: ['Ulewa', 'rain'],
+  snowy: ['Śnieg', 'snow'], 'snowy-rainy': ['Deszcz ze śniegiem', 'snow'], hail: ['Grad', 'snow'],
+  lightning: ['Burza', 'storm'], 'lightning-rainy': ['Burza z deszczem', 'storm'],
+  windy: ['Wietrznie', 'wind'], 'windy-variant': ['Wietrznie, chmury', 'wind'], exceptional: ['Ostrzeżenie pogodowe', 'alert'],
+};
+const weatherLook = (c) => WEATHER[c] || ['', 'cloud'];
+const weatherIcon = (c) => html`<svg class="w-icon" viewBox="0 0 24 24" aria-hidden="true">${new Raw(WEATHER_ICONS[weatherLook(c)[1]])}</svg>`;
+const degrees = (n) => (n == null ? '–' : `${num(Math.round(n) || 0)}°`);
+
+function rainText(d) {
+  if (d.rain_chance != null) return d.rain_chance >= 10 ? `opady ${Math.round(d.rain_chance)}%` : 'bez opadów';
+  if (d.rain != null) return d.rain > 0 ? `opady ${num(d.rain)} mm` : 'bez opadów';
+  return '';
+}
+
+function weatherHtml() {
+  if (!weather?.connected || (!weather.entity && !weather.error)) return '';
+  if (weather.error) return html`<p class="note error">${weather.error}</p>`;
+  const { now } = weather;
+  // Labels follow the calendar, so a forecast kept past midnight is not shown under the wrong day.
+  const days = weather.days.filter((d) => d.date === S.today || d.date === addDays(S.today, 1));
+  return html`<div class="weather">
+    <div class="w-now">${weatherIcon(now.condition)}
+      <div><span class="w-name">Teraz</span><span class="w-temp">${degrees(now.temperature)}</span><span class="w-label">${weatherLook(now.condition)[0]}</span></div></div>
+    ${days.map((d) => html`<div class="w-day">${weatherIcon(d.condition)}
+      <div><span class="w-name">${d.date === S.today ? 'Dziś' : 'Jutro'}</span>
+        <span class="w-range"><strong>${degrees(d.high)}</strong>${d.low != null ? html` <span class="muted">${degrees(d.low)}</span>` : ''}</span>
+        <span class="w-label">${[weatherLook(d.condition)[0], rainText(d)].filter(Boolean).join(', ')}</span></div></div>`)}
+  </div>`;
+}
+
+const weatherSection = () => html`<section id="weather">${weatherHtml()}</section>`;
+
+async function pollWeather() {
+  if (!S?.ha_connected || document.hidden || Date.now() - weatherAt < 5 * 60 * 1000) return;
+  weatherAt = Date.now();
+  try {
+    weather = await api('GET', 'api/weather');
+  } catch {
+    return; // the last forecast stays; the wall screen says separately that the server is away
+  }
+  const el = $('#weather');
+  if (el) el.innerHTML = weatherHtml().s;
+  fitWall();
+}
+
+/* ---------- wall screen ---------- */
+
+const WALL_KEY = 'centrum-domu-wall';
+// Storage can be blocked (private window); the mode then lasts until the page is closed.
+function rememberWall(on) {
+  try { if (on) localStorage.setItem(WALL_KEY, '1'); else localStorage.removeItem(WALL_KEY); } catch { /* not remembered */ }
+}
+function wallRemembered() {
+  try { return localStorage.getItem(WALL_KEY) === '1'; } catch { return false; }
+}
+
+function applyWall(on) {
+  const night = on && Date.now() > wallAwakeUntil && isNight(nowHM(), S.settings.wall_night_from, S.settings.wall_night_to);
+  document.body.classList.toggle('wall-on', on);
+  document.body.classList.toggle('wall-night', night);
+  if (night) document.documentElement.dataset.theme = 'dark';
+  else delete document.documentElement.dataset.theme;
+}
+
+const wallCard = (title, items, empty) => html`<section class="wall-card">
+  <h2>${title}</h2>
+  ${items.length ? html`<ul>${items.map((i) => html`<li>${i}</li>`)}</ul>` : html`<p class="muted">${empty}</p>`}
+</section>`;
+
+// Everything on one screen, read from across the room. Lists that do not fit end with "+N więcej".
+function wallView() {
+  const tomorrow = addDays(S.today, 1);
+  const data = loadEvents(S.today, addDays(S.today, 7));
+  const byDay = dayEntries(S.today, tomorrow, data?.events || []);
+  const now = nowHM();
+  const over = (e) => e.end && e.end <= `${S.today}T${now}`;
+  const eventsOn = (day) => (byDay.get(day) || []).filter((e) => e.kind === 'event' && !over(e)).map(entryHtml);
+  const attention = attentionList().map((a) => html`<div class="wall-due" data-status="${a.rank === RANK.overdue ? 'overdue' : 'soon'}">
+    <span class="what">${a.kind === 'task' ? a.t.title : a.p.name}</span>
+    <span class="due">${a.kind === 'task' ? dueText(a.t.schedule) : [partText(a.p), a.p.schedule.stock !== 'ok' ? stockText(a.p) : null].filter(Boolean).join(' · ')}</span>
+  </div>`);
+  const school = nextSchoolDay();
+  const nothing = data === null ? 'Wczytuję kalendarz…' : data.errors?.length ? 'Nie udało się wczytać kalendarza.' : 'Nic nie zaplanowano.';
+  return html`<div class="wall">
+    <header class="wall-top">
+      <div><time class="wall-clock">${now}</time><p class="wall-date">${longToday()}</p></div>
+      ${weatherSection()}
+    </header>
+    ${wasteAlert({ bigOnly: true })}
+    ${haSection()}
+    <div class="wall-cards">
+      ${wallCard('Dziś', eventsOn(S.today), nothing)}
+      ${wallCard('Jutro', eventsOn(tomorrow), nothing)}
+      ${school && school.offset < 2 ? wallCard(`Lekcje ${school.offset ? 'jutro' : 'dziś'}`, school.lessons.map((l) => html`<div class="entry lesson">
+        <span class="time">${l.start || `${l.n}.`}</span><i class="dot"></i><span class="what">${l.subject}</span></div>`)) : ''}
+      ${wallCard('Wymaga uwagi', attention, 'Wszystko w porządku.')}
+    </div>
+    <footer class="wall-foot">
+      <span class="error-text">${offlineSince ? `Brak połączenia z panelem od ${offlineSince}. Dane mogą być nieaktualne.` : ''}</span>
+      <button class="btn small ghost" data-act="wall-off">Pełny panel</button>
+    </footer>
+  </div>`;
+}
+
+// Hides list items that do not fit and says how many there are.
+function fitWall() {
+  for (const ul of document.querySelectorAll('.wall-card ul')) {
+    ul.querySelector('.more')?.remove();
+    const items = [...ul.children];
+    items.forEach((li) => { li.hidden = false; });
+    const fits = () => ul.scrollHeight <= ul.clientHeight + 1;
+    if (fits()) continue;
+    const more = document.createElement('li');
+    more.className = 'more';
+    ul.append(more);
+    for (let shown = items.length - 1; shown >= 0; shown--) {
+      items[shown].hidden = true;
+      more.textContent = `+${items.length - shown} więcej`;
+      if (fits()) break;
+    }
+  }
+}
+
+// Once a minute: the clock, the night dimming and the evening waste banner.
+let wallMinute = '';
+setInterval(() => {
+  if (route().name !== 'wall' || nowHM() === wallMinute) return;
+  wallMinute = nowHM();
+  render();
+}, 1000);
+window.addEventListener('resize', fitWall);
+document.fonts?.ready.then(fitWall);
+document.addEventListener('pointerdown', () => {
+  if (!document.body.classList.contains('wall-night')) return;
+  wallAwakeUntil = Date.now() + 60 * 1000;
+  applyWall(true);
+});
 
 /* ---------- health ---------- */
 
@@ -1495,6 +1674,17 @@ function settingsView() {
     </section>
     ${haSettingsPanel()}
     <section class="panel">
+      <header><h2>Ekran na ścianę</h2><button type="button" class="btn small" data-act="wall-on">Włącz na tym urządzeniu</button></header>
+      <div class="fields">
+        ${fieldHtml({ name: 'wall_night_from', label: 'Przyciemniaj od', type: 'time', half: true }, s.wall_night_from)}
+        ${fieldHtml({ name: 'wall_night_to', label: 'Przyciemniaj do', type: 'time', half: true }, s.wall_night_to)}
+      </div>
+      <div class="help">
+        <p>Duże kafelki bez przewijania. Dotknięcie przyciemnionego ekranu rozjaśnia go na minutę. Puste godziny wyłączają przyciemnianie.</p>
+        <p>Urządzenie zapamiętuje ten tryb. Żeby iPad nie gasł: Ustawienia iPada → Ekran i jasność → Autoblokada → Nigdy.</p>
+      </div>
+    </section>
+    <section class="panel">
       <header><h2>Kalendarze</h2><button type="button" class="btn small" data-act="cal-add">Dodaj kalendarz</button></header>
       <div class="help">
         <p><strong>iCloud (Apple):</strong> w aplikacji Kalendarz kliknij prawym przyciskiem kalendarz → „Udostępnij kalendarz…” → zaznacz „Kalendarz publiczny” i skopiuj adres.</p>
@@ -1513,7 +1703,7 @@ function settingsView() {
 
 /* ---------- render + routing ---------- */
 
-const TITLES = { today: 'Dziś', calendar: 'Kalendarz', tasks: 'Zadania', cars: 'Samochody', garden: 'Ogród', health: 'Zdrowie', school: 'Plan lekcji', things: 'Rzeczy', parts: 'Części', settle: 'Rozliczenia', spending: 'Wydatki', settings: 'Ustawienia' };
+const TITLES = { today: 'Dziś', wall: 'Dziś', calendar: 'Kalendarz', tasks: 'Zadania', cars: 'Samochody', garden: 'Ogród', health: 'Zdrowie', school: 'Plan lekcji', things: 'Rzeczy', parts: 'Części', settle: 'Rozliczenia', spending: 'Wydatki', settings: 'Ustawienia' };
 
 function route() {
   const [, name = 'today', arg] = location.hash.split('/');
@@ -1523,14 +1713,16 @@ function route() {
 function render() {
   if (!S) return;
   const { name, arg } = route();
-  const views = { today: todayView, calendar: calendarView, tasks: tasksView, cars: carsView, garden: gardenView, health: healthView, school: schoolView, things: arg ? () => thingView(Number(arg)) : thingsView, parts: partsView, settle: settleView, spending: SPENDING_ENABLED ? spendingView : todayView, settings: settingsView };
+  const views = { today: todayView, wall: wallView, calendar: calendarView, tasks: tasksView, cars: carsView, garden: gardenView, health: healthView, school: schoolView, things: arg ? () => thingView(Number(arg)) : thingsView, parts: partsView, settle: settleView, spending: SPENDING_ENABLED ? spendingView : todayView, settings: settingsView };
   const view = views[name] || todayView;
   const main = $('#view');
   const scroll = window.scrollY;
+  applyWall(name === 'wall');
   main.innerHTML = view().s;
   window.scrollTo(0, scroll);
   if (name === 'settings') fillHaList();
-  if (name === 'today') pollHa();
+  if (name === 'today' || name === 'wall') { pollHa(); pollWeather(); }
+  fitWall();
   document.querySelectorAll('.nav [data-route]').forEach((a) => (a.dataset.route === name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const home = S.settings.household && S.settings.household !== 'Dom' ? S.settings.household : 'Centrum domu';
   $('#brand-name').textContent = home;
@@ -1599,6 +1791,8 @@ const actions = {
   'cal-remove': (el) => el.closest('.cal-row').remove(),
   'ha-add': () => { $('#ha-rows').insertAdjacentHTML('beforeend', haEntityRow().s); $('#ha-rows .ha-row:last-child input').focus(); },
   'ha-remove': (el) => el.closest('.ha-row').remove(),
+  'wall-on': () => { rememberWall(true); location.hash = '#/wall'; },
+  'wall-off': () => { rememberWall(false); location.hash = '#/today'; },
 };
 
 document.addEventListener('click', (e) => {
@@ -1629,6 +1823,8 @@ document.addEventListener('submit', (e) => {
   if (badEntity) return toast(`„${badEntity}” nie wygląda na encję Home Assistant (np. cover.brama_garazowa).`, true);
   events.clear();
   haData = null;
+  weather = null;
+  weatherAt = 0;
   attempt(() => send('PUT', 'api/settings', {
     household: f.elements.household.value,
     currency: f.elements.currency.value.toUpperCase(),
@@ -1644,6 +1840,9 @@ document.addEventListener('submit', (e) => {
     budget_csv_path: f.elements.budget_csv_path.value,
     calendars,
     ha_entities,
+    ...(f.elements.ha_weather && { ha_weather: f.elements.ha_weather.value }),
+    wall_night_from: f.elements.wall_night_from.value,
+    wall_night_to: f.elements.wall_night_to.value,
   }, 'Zapisano ustawienia'));
 });
 
@@ -1653,14 +1852,20 @@ window.addEventListener('hashchange', () => { $('#view').focus({ preventScroll: 
 async function refresh() {
   try {
     if ($('#dialog').open) return;
-    const before = S?.today;
+    const before = S;
     S = await api('GET', 'api/state');
-    if (before && before !== S.today) events.clear();
+    offlineSince = null;
+    // The wall screen is never closed, so it has to pick up a new version by itself.
+    if (before && before.version !== S.version && route().name === 'wall') return location.reload();
+    if (before && before.today !== S.today) events.clear();
     render();
   } catch (e) {
-    toast(e.message, true);
+    offlineSince ||= nowHM();
+    if (route().name === 'wall') render();
+    else toast(e.message, true);
   }
 }
+if (!location.hash && wallRemembered()) location.replace('#/wall');
 setInterval(refresh, 5 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); pollHa(); } });
 

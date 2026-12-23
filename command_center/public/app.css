@@ -472,3 +472,71 @@ textarea { min-height: 76px; resize: vertical; }
 .ha-tile .since { font-size: 0.82rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ha-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 0 20px 10px; }
 .settings .help code { font-family: var(--font-mono); font-size: 0.82rem; background: var(--sunken); padding: 1px 5px; border-radius: 4px; }
+
+/* Waste banner, evening before and morning of a collection */
+.waste-dots { display: inline-flex; gap: 6px; }
+.waste-dots i { width: 0.8em; height: 0.8em; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--surface); }
+.waste-alert.big { padding: 22px 24px; gap: 8px 18px; border-width: 2px; }
+.waste-alert.big .waste-dots { font-size: 2rem; }
+.waste-alert.big strong { font-size: clamp(1.7rem, 1.2rem + 2.2vw, 2.6rem); line-height: 1.1; }
+
+/* Weather */
+.weather { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.w-now, .w-day {
+  display: flex; align-items: center; gap: 14px; padding: 12px 16px; min-width: 0;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.weather div > div { display: grid; min-width: 0; }
+.w-icon { width: 2.6em; height: 2.6em; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.w-temp { font-family: var(--font-display); font-size: 1.9em; font-weight: 700; line-height: 1.1; }
+.w-name, .w-label { font-size: 0.82em; color: var(--muted); }
+.w-range { font-family: var(--font-display); font-size: 1.25em; line-height: 1.2; }
+
+/* Wall screen: one page without scrolling. All sizes are em, scaled from the screen. */
+.wall-on { overflow: hidden; }
+.wall-on .nav { display: none; }
+.wall-on .shell { display: block; }
+.wall-on main { max-width: none; padding: 0; }
+.wall {
+  font-size: clamp(12px, min(1.6vw, 2.15vh), 30px);
+  height: 100vh; height: 100dvh; display: flex; flex-direction: column; gap: 1em;
+  padding: calc(1.2em + env(safe-area-inset-top, 0px)) 1.4em calc(0.4em + env(safe-area-inset-bottom, 0px));
+}
+.wall-top { display: flex; align-items: center; justify-content: space-between; gap: 2em; }
+.wall-clock { display: block; font-family: var(--font-display); font-weight: 700; font-size: 5.2em; line-height: 0.95; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.wall-date { font-size: 1.35em; color: var(--muted); white-space: nowrap; }
+.wall #weather { flex: 0 1 46em; min-width: 0; }
+.wall .weather { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8em; margin: 0; }
+.wall .w-now, .wall .w-day { padding: 0.8em 1em; gap: 0.8em; }
+.wall .waste-alert, .wall .ha-section { margin: 0; }
+.wall .waste-alert.big { padding: 0.8em 1.4em; flex-wrap: nowrap; }
+.wall .waste-alert.big strong { font-size: 2.7em; }
+.wall .waste-alert.big .waste-dots { font-size: 2.2em; }
+.wall .ha-tiles { grid-template-columns: repeat(auto-fit, minmax(11em, 1fr)); gap: 0.8em; }
+.wall .ha-tile { padding: 0.9em 1.1em; }
+.wall .ha-tile .name, .wall .ha-tile .since { font-size: 0.95em; }
+.wall .ha-tile .state { font-size: 1.7em; }
+.wall-cards { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0.8em; }
+.wall-card { display: flex; flex-direction: column; gap: 0.5em; min-height: 0; padding: 1em 1.1em; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.wall-card h2 { font-size: 1.35em; }
+.wall-card ul { flex: 1; min-height: 0; overflow: hidden; list-style: none; margin: 0; padding: 0; }
+.wall-card li { padding: 0.3em 0; }
+.wall-card .more { color: var(--muted); font-weight: 600; }
+.wall-card .entry { grid-template-columns: 3.4em 0.7em minmax(0, 1fr); gap: 0.5em; padding: 0; font-size: 1.1em; line-height: 1.3; }
+.wall-card .entry .time { font-size: 0.85em; }
+.wall-card .entry .where { font-size: 0.85em; }
+.wall-due { display: grid; padding-left: 0.7em; border-left: 0.25em solid var(--c); line-height: 1.3; }
+.wall-due[data-status="overdue"] { --c: var(--overdue); }
+.wall-due[data-status="soon"] { --c: var(--soon); }
+.wall-due .what { font-size: 1.1em; font-weight: 600; }
+.wall-due .due { font-size: 0.9em; color: var(--c); }
+.wall-foot { display: flex; align-items: center; justify-content: space-between; gap: 1em; }
+.wall-foot .btn { font-size: 0.8em; }
+@media (orientation: portrait) {
+  .wall { font-size: clamp(11px, min(2.1vw, 1.5vh), 30px); }
+  .wall-top { flex-direction: column; align-items: stretch; gap: 1em; }
+  .wall #weather { flex: none; }
+  .wall-cards:has(> :nth-child(4)) { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; grid-auto-rows: minmax(0, 1fr); }
+}
+.wall-night { background: #000; }
+.wall-night main { filter: brightness(0.45); }
