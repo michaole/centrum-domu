@@ -17,6 +17,9 @@ const HOST = process.env.HOST || '0.0.0.0';
 const DB_FILE = process.env.DB_FILE || path.join(ROOT, 'data', 'command-center.db');
 const PASSWORD = process.env.CC_PASSWORD || '';
 
+// Lets a wall screen that never closes notice an update and reload itself.
+const { version: VERSION } = JSON.parse(await readFile(path.join(ROOT, 'package.json'), 'utf8'));
+
 const store = createStore(openDb(DB_FILE));
 
 const STATIC = { '/': 'public', '/shared/': 'shared' };
@@ -29,10 +32,10 @@ const routes = [];
 const route = (method, pattern, handler, opts = {}) => routes.push({ method, re: new RegExp(`^${pattern}$`), handler, ...opts });
 const id = (m) => Number(m[1]);
 const waste = createWaste(() => store.settings().waste);
-const ha = createHa(() => store.settings().ha_entities);
+const ha = createHa(() => store.settings().ha_entities, { getWeather: () => store.settings().ha_weather });
 const state = () => {
   const s = store.state();
-  return { ...s, auth: Boolean(PASSWORD), waste: waste.snapshot(s.today), ha_connected: ha.connected() };
+  return { ...s, version: VERSION, auth: Boolean(PASSWORD), waste: waste.snapshot(s.today), ha_connected: ha.connected() };
 };
 
 route('GET', '/api/state', () => state());
@@ -60,6 +63,7 @@ route('GET', '/api/summary', () => {
 // Home Assistant: read-only states of the entities chosen in settings, polled by the Today screen.
 route('GET', '/api/ha', () => ha.states());
 route('GET', '/api/ha/entities', () => ha.entities());
+route('GET', '/api/weather', () => ha.weather());
 route('POST', '/api/demo', () => {
   if (!store.isEmpty()) throw new HttpError(409, 'Przykładowe dane można wczytać tylko do pustej aplikacji.');
   store.seedExamples();

@@ -5,7 +5,8 @@ jakie części dokupić, kiedy przegląd auta i wizyta u lekarza, kto komu ile o
 Działa jako dodatek do Home Assistanta albo samodzielnie na dowolnym komputerze.
 
 - **Dziś**: zaległe i nadchodzące zadania, części do kupienia, najbliższe 7 dni z kalendarza,
-  dzisiejsze (lub najbliższe) lekcje, najbliższe terminy wywozu śmieci i baner „Jutro wywóz” dzień wcześniej.
+  dzisiejsze (lub najbliższe) lekcje, najbliższe terminy wywozu śmieci,
+  pogoda z Home Assistanta i baner „Jutro: plastik”, duży od 17:00 w przeddzień i do 12:00 w dniu wywozu.
 - **Kalendarz**: widok miesiąca łączący kalendarz rodzinny (iCloud lub Google) z terminami zadań i wywozu śmieci.
 - **Zadania**: powtarzalne prace (co 6 tygodni, co rok, co 15 000 km, co nastąpi pierwsze) i jednorazowe przypomnienia.
 - **Samochody**: dla każdego auta numer rejestracyjny, przebieg, data następnego badania technicznego
@@ -52,6 +53,21 @@ Encje wybierasz w Ustawienia → Home Assistant.
 - **Dodatek HA:** połączenie działa samo (`homeassistant_api: true`), od wersji 0.3.0.
 - **Railway / inny serwer:** ustaw zmienne `HA_URL` (np. `https://xxxx.ui.nabu.casa`) i `HA_TOKEN`
   (Profil → Bezpieczeństwo → Tokeny długoterminowe). Token daje pełny dostęp do HA, trzymaj go tylko w zmiennych.
+
+### Pogoda
+
+Ekran „Dziś” pokazuje pogodę teraz, dziś i jutro z encji `weather.*` w HA. Panel bierze pierwszą znalezioną;
+inną wybierzesz w Ustawienia → Home Assistant. Odświeża się co 10 minut.
+
+### Ekran na ścianę
+
+Przycisk **Tryb na ścianę** na ekranie „Dziś” włącza duże kafelki bez przewijania (adres `#/wall`), a urządzenie
+zapamiętuje ten tryb. Nocą (domyślnie 22:00–6:00, godziny w Ustawieniach) ekran jest przyciemniony, a dotknięcie
+rozjaśnia go na minutę. Po aktualizacji panelu ekran odświeża się sam. „Pełny panel” w rogu wyłącza tryb.
+
+Na iPadzie bez paska bocznego HA: w dodatku → Konfiguracja → Sieć wpisz port `4300`, otwórz w Safari
+`http://<adres HA>:4300/#/wall` i wybierz Udostępnij → „Do ekranu początkowego”. Port nie ma hasła, więc
+używaj go tylko w sieci domowej. Żeby ekran nie gasł: Ustawienia → Ekran i jasność → Autoblokada → Nigdy.
 
 ### Czujniki i powiadomienia
 

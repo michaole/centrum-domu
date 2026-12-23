@@ -1,5 +1,5 @@
 name: Centrum domu
-version: "0.3.2"
+version: "0.4.0"
 slug: centrum_domu
 description: Zadania domowe, samochody, ogród, zdrowie, plan lekcji, wywóz śmieci, części, kalendarz rodzinny i rozliczenia.
 url: https://github.com/michaole/centrum-domu
@@ -13,7 +13,7 @@ ingress: true
 ingress_port: 4300
 panel_icon: mdi:home-analytics
 panel_title: Centrum domu
-# Read-only access to Home Assistant states (garage gate tile) via the Supervisor proxy.
+# Reads Home Assistant states (garage gate tile) and the weather forecast via the Supervisor proxy.
 homeassistant_api: true
 ports:
   4300/tcp: null

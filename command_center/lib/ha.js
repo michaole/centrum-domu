@@ -1,13 +1,19 @@
-// Read-only states of chosen Home Assistant entities (garage gate, doors, temperatures).
+// Read-only states of chosen Home Assistant entities (garage gate, doors, temperatures)
+// and the weather forecast for today and tomorrow.
 // As an HA add-on the app reaches HA through the Supervisor proxy with its own token
 // (homeassistant_api: true in config.yaml). Anywhere else, set HA_URL and HA_TOKEN
 // (a long-lived access token from the HA profile page).
 
+import { addDays, localToday } from '../shared/schedule.js';
+
 const CACHE_MS = 5000;
+const WEATHER_CACHE_MS = 10 * 60_000;
+const WEATHER_RETRY_MS = 60_000;
+const WEATHER_STALE_MS = 3 * 60 * 60_000; // how long the last good forecast outlives a failing HA
 const LIST_CACHE_MS = 60_000;
 const ENTITY_RE = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 // Domains worth offering in the settings picker.
-const PICK_DOMAINS = new Set(['cover', 'binary_sensor', 'lock', 'sensor', 'switch', 'light', 'input_boolean', 'alarm_control_panel']);
+const PICK_DOMAINS = new Set(['cover', 'binary_sensor', 'lock', 'sensor', 'switch', 'light', 'input_boolean', 'alarm_control_panel', 'weather']);
 
 export const isEntityId = (s) => ENTITY_RE.test(s);
 
@@ -30,12 +36,37 @@ export function pickState(s) {
   };
 }
 
-export function createHa(getEntities, { env = process.env, fetcher = fetch } = {}) {
+const number = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+
+// One day of the forecast, from HA's daily entry or, when the service has none, from hourly entries.
+export function pickDay(date, entries) {
+  const list = entries.filter((f) => f.datetime && localToday(new Date(f.datetime)) === date);
+  if (!list.length) return null;
+  const values = (key) => list.map((f) => number(f[key])).filter((v) => v != null);
+  const temps = [...values('temperature'), ...values('templow')];
+  const chance = values('precipitation_probability');
+  const rain = values('precipitation');
+  // Hourly entries: the sky around midday stands for the day.
+  const hoursFromNoon = (f) => Math.abs(new Date(f.datetime).getHours() - 13);
+  const main = list.reduce((a, b) => (hoursFromNoon(b) < hoursFromNoon(a) ? b : a));
+  return {
+    date,
+    condition: main.condition ?? null,
+    high: temps.length ? Math.max(...temps) : null,
+    low: temps.length > 1 ? Math.min(...temps) : null,
+    rain_chance: chance.length ? Math.max(...chance) : null,
+    rain: rain.length ? Math.round(rain.reduce((a, b) => a + b, 0) * 10) / 10 : null,
+  };
+}
+
+export function createHa(getEntities, { env = process.env, fetcher = fetch, getWeather = () => '' } = {}) {
   let cache = null;      // { at, key, data }
   let list = null;       // { at, data }
+  let forecast = null;   // { at, goodAt, key, data }
 
-  async function call(conn, pathname) {
+  async function call(conn, pathname, body) {
     const res = await fetcher(`${conn.base}${pathname}`, {
+      ...(body && { method: 'POST', body: JSON.stringify(body) }),
       headers: { Authorization: `Bearer ${conn.token}`, 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(8000),
     });
@@ -78,5 +109,49 @@ export function createHa(getEntities, { env = process.env, fetcher = fetch } = {
     return data;
   }
 
-  return { states, entities, connected: () => Boolean(haConnection(env)) };
+  async function forecastEntries(conn, entity_id, features) {
+    const type = features & 1 || !(features & 2) ? 'daily' : 'hourly';
+    // An action, but one that only returns data: forecasts are not part of the entity's state.
+    const out = await call(conn, '/services/weather/get_forecasts?return_response', { entity_id, type });
+    return out?.service_response?.[entity_id]?.forecast ?? [];
+  }
+
+  // Current weather plus today and tomorrow, from the chosen weather entity or the first one HA has.
+  async function weather() {
+    const conn = haConnection(env);
+    if (!conn) return { connected: false, entity: null, now: null, days: [], error: null };
+    const key = getWeather();
+    if (forecast?.key !== key) forecast = null;
+    const maxAge = forecast?.data.error || forecast?.at !== forecast?.goodAt ? WEATHER_RETRY_MS : WEATHER_CACHE_MS;
+    if (forecast && Date.now() - forecast.at < maxAge) return forecast.data;
+    const at = Date.now();
+    try {
+      const entity = key || (await entities()).find((e) => e.entity_id.startsWith('weather.'))?.entity_id;
+      if (!entity) {
+        forecast = { at, goodAt: at, key, data: { connected: true, entity: null, now: null, days: [], error: null } };
+        return forecast.data;
+      }
+      const s = await call(conn, `/states/${entity}`);
+      if (!s) throw new Error(`Nie ma w Home Assistancie pogody „${entity}”.`);
+      const a = s.attributes || {};
+      if (['unavailable', 'unknown'].includes(s.state)) throw new Error('Pogoda w Home Assistancie jest teraz niedostępna.');
+      const entries = await forecastEntries(conn, entity, Number(a.supported_features) || 0);
+      const today = localToday();
+      forecast = {
+        at, goodAt: at, key,
+        data: {
+          connected: true, entity, error: null,
+          now: { condition: s.state, temperature: number(a.temperature), unit: a.temperature_unit ?? '°C' },
+          days: [today, addDays(today, 1)].map((d) => pickDay(d, entries)).filter(Boolean),
+        },
+      };
+    } catch (e) {
+      const error = e.name === 'TimeoutError' ? 'Home Assistant nie odpowiada.' : e.message;
+      const keep = forecast?.goodAt && at - forecast.goodAt < WEATHER_STALE_MS;
+      forecast = { at, goodAt: keep ? forecast.goodAt : null, key, data: keep ? forecast.data : { connected: true, entity: key || null, now: null, days: [], error } };
+    }
+    return forecast.data;
+  }
+
+  return { states, entities, weather, connected: () => Boolean(haConnection(env)) };
 }
