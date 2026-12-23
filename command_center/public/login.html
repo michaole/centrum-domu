@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Zaloguj się · Centrum domu</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=Instrument+Sans:wght@400;600&display=swap">
+  <link rel="stylesheet" href="app.css">
+  <style>
+    .login { min-height: 100dvh; display: grid; place-items: center; padding-inline: 16px; }
+    .login form { width: min(360px, 100%); display: grid; gap: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 28px 24px; box-shadow: var(--shadow); }
+    .login .mark { width: 40px; height: 40px; }
+    .login .error { color: var(--overdue); font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <main class="login">
+    <form method="post" action="login">
+      <img class="mark" src="icon.svg" alt="">
+      <h1>Centrum domu</h1>
+      <div class="field">
+        <label for="password">Hasło</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+      </div>
+      <p class="error" id="error" hidden></p>
+      <button class="btn primary">Zaloguj się</button>
+    </form>
+  </main>
+  <script>
+    const reason = new URLSearchParams(location.search).get('error');
+    const messages = { wrong: 'Nieprawidłowe hasło.', locked: 'Za dużo prób. Spróbuj ponownie za 15 minut.' };
+    if (messages[reason]) {
+      const el = document.getElementById('error');
+      el.textContent = messages[reason];
+      el.hidden = false;
+    }
+  </script>
+</body>
+</html>
