@@ -1,5 +1,6 @@
 import { addDays, addMonths, parseDay, daysBetween, RANK, UNITS } from './shared/schedule.js';
 import { isNight, wasteNotice } from './shared/wall.js';
+import { isGarage, tileName } from './shared/tiles.js';
 
 /* ---------- tiny helpers ---------- */
 
@@ -869,7 +870,7 @@ function wastePanel() {
 
 /* ---------- Home Assistant (read-only) ---------- */
 
-const OPENING = new Set(['door', 'garage_door', 'window', 'opening']);
+const OPENING = new Set(['door', 'window', 'opening']);
 
 // Polish label and colour for one entity state. Covers are mostly gates and blinds (feminine).
 function haLook(e) {
@@ -888,6 +889,7 @@ function haLook(e) {
   }
   if (domain === 'binary_sensor') {
     const on = st === 'on';
+    if (isGarage(e)) return on ? { label: 'Otwarta', tone: 'soon' } : { label: 'Zamknięta', tone: 'ok' };
     if (OPENING.has(e.device_class)) return on ? { label: 'Otwarte', tone: 'soon' } : { label: 'Zamknięte', tone: 'ok' };
     if (e.device_class === 'motion' || e.device_class === 'occupancy') return on ? { label: 'Ruch', tone: 'soon' } : { label: 'Brak ruchu', tone: 'ok' };
     return { label: on ? 'Włączone' : 'Wyłączone', tone: on ? 'soon' : 'ok' };
@@ -921,7 +923,7 @@ function haTilesHtml() {
   <div class="ha-tiles">${haData.entities.map((e) => {
     const look = haLook(e);
     return html`<div class="ha-tile" data-tone="${look.tone}" title="${e.entity_id}${e.last_changed ? ` · zmiana ${haTime(e.last_changed)}` : ''}">
-      <span class="name">${e.name}</span>
+      <span class="name">${tileName(e, S.settings.ha_names)}</span>
       <span class="state">${look.label}</span>
       <span class="since">${sinceText(e.last_changed)}</span>
     </div>`;
@@ -951,6 +953,7 @@ setInterval(pollHa, 15 * 1000);
 function haEntityRow(id = '', i = Date.now()) {
   return html`<div class="ha-row">
     <input id="ha-entity-${i}" name="ha-entity" value="${id}" list="ha-entity-list" placeholder="np. cover.brama_garazowa" aria-label="Encja Home Assistant" autocomplete="off" spellcheck="false">
+    <input name="ha-name" value="${S.settings.ha_names[id] || ''}" placeholder="Nazwa na kafelku" aria-label="Nazwa na kafelku" autocomplete="off" maxlength="40">
     <button type="button" class="icon-btn" data-act="ha-remove" aria-label="Usuń">×</button>
   </div>`;
 }
@@ -966,7 +969,7 @@ function haSettingsPanel() {
     <div class="help">
       ${S.ha_connected
         ? html`<p>Wybrane urządzenia pokazują się jako kafelki na ekranie „Dziś” i odświeżają co 15 sekund. Panel tylko odczytuje stan, niczego nie steruje.</p>
-          <p>Zacznij wpisywać, np. <code>brama</code> albo <code>cover.</code>, i wybierz z listy.</p>`
+          <p>Zacznij wpisywać, np. <code>brama</code> albo <code>cover.</code>, i wybierz z listy. Obok możesz wpisać własną nazwę kafelka; puste pole oznacza nazwę z Home Assistanta.</p>`
         : html`<p>Brak połączenia z Home Assistantem. Jako dodatek HA panel łączy się sam (po aktualizacji dodatku do wersji 0.3.0).
           Na innym serwerze ustaw zmienne <code>HA_URL</code> (np. adres Nabu Casa) i <code>HA_TOKEN</code> (token długoterminowy z profilu HA).</p>`}
     </div>
@@ -1074,19 +1077,24 @@ function applyWall(on) {
   else delete document.documentElement.dataset.theme;
 }
 
-const wallCard = (title, items, empty) => html`<section class="wall-card">
+const wallCard = (title, items, empty, wide = false) => html`<section class="wall-card ${wide ? 'wide' : ''}">
   <h2>${title}</h2>
-  ${items.length ? html`<ul>${items.map((i) => html`<li>${i}</li>`)}</ul>` : html`<p class="muted">${empty}</p>`}
+  ${items.length ? html`<ul>${items.map((i) => (i.day ? html`<li class="wall-day">${i.day}</li>` : html`<li>${i}</li>`))}</ul>` : html`<p class="muted">${empty}</p>`}
 </section>`;
 
 // Everything on one screen, read from across the room. Lists that do not fit end with "+N więcej".
 function wallView() {
-  const tomorrow = addDays(S.today, 1);
-  const data = loadEvents(S.today, addDays(S.today, 7));
-  const byDay = dayEntries(S.today, tomorrow, data?.events || []);
+  const weekEnd = addDays(S.today, 7);
+  const data = loadEvents(S.today, weekEnd);
+  const byDay = dayEntries(S.today, weekEnd, data?.events || []);
   const now = nowHM();
   const over = (e) => e.end && e.end <= `${S.today}T${now}`;
   const eventsOn = (day) => (byDay.get(day) || []).filter((e) => e.kind === 'event' && !over(e)).map(entryHtml);
+  // Today has its own card, so the week starts tomorrow. Each day with events opens with its name.
+  const week = Array.from({ length: 7 }, (_, i) => addDays(S.today, i + 1)).flatMap((day) => {
+    const list = eventsOn(day);
+    return list.length ? [{ day: cap(dayLabel(day)) }, ...list] : [];
+  });
   const attention = attentionList().map((a) => html`<div class="wall-due" data-status="${a.rank === RANK.overdue ? 'overdue' : 'soon'}">
     <span class="what">${a.kind === 'task' ? a.t.title : a.p.name}</span>
     <span class="due">${a.kind === 'task' ? dueText(a.t.schedule) : [partText(a.p), a.p.schedule.stock !== 'ok' ? stockText(a.p) : null].filter(Boolean).join(' · ')}</span>
@@ -1102,7 +1110,7 @@ function wallView() {
     ${haSection()}
     <div class="wall-cards">
       ${wallCard('Dziś', eventsOn(S.today), nothing)}
-      ${wallCard('Jutro', eventsOn(tomorrow), nothing)}
+      ${wallCard('Najbliższe 7 dni', week, nothing, true)}
       ${school && school.offset < 2 ? wallCard(`Lekcje ${school.offset ? 'jutro' : 'dziś'}`, school.lessons.map((l) => html`<div class="entry lesson">
         <span class="time">${l.start || `${l.n}.`}</span><i class="dot"></i><span class="what">${l.subject}</span></div>`)) : ''}
       ${wallCard('Wymaga uwagi', attention, 'Wszystko w porządku.')}
@@ -1114,7 +1122,8 @@ function wallView() {
   </div>`;
 }
 
-// Hides list items that do not fit and says how many there are.
+// Hides list items that do not fit and says how many there are. Day names are not counted,
+// and one left without any of its events is hidden too.
 function fitWall() {
   for (const ul of document.querySelectorAll('.wall-card ul')) {
     ul.querySelector('.more')?.remove();
@@ -1127,7 +1136,8 @@ function fitWall() {
     ul.append(more);
     for (let shown = items.length - 1; shown >= 0; shown--) {
       items[shown].hidden = true;
-      more.textContent = `+${items.length - shown} więcej`;
+      if (shown && items[shown - 1].matches('.wall-day')) continue;
+      more.textContent = `+${items.slice(shown).filter((li) => !li.matches('.wall-day')).length} więcej`;
       if (fits()) break;
     }
   }
@@ -1841,6 +1851,9 @@ document.addEventListener('submit', (e) => {
   const ha_entities = [...f.querySelectorAll('[name="ha-entity"]')].map((i) => i.value.trim().toLowerCase()).filter(Boolean);
   const badEntity = ha_entities.find((e) => !/^[a-z0-9_]+\.[a-z0-9_]+$/.test(e));
   if (badEntity) return toast(`„${badEntity}” nie wygląda na encję Home Assistant (np. cover.brama_garazowa).`, true);
+  const ha_names = Object.fromEntries([...f.querySelectorAll('.ha-row')]
+    .map((row) => [row.querySelector('[name="ha-entity"]').value.trim().toLowerCase(), row.querySelector('[name="ha-name"]').value.trim()])
+    .filter(([id, name]) => id && name));
   events.clear();
   haData = null;
   weather = null;
@@ -1860,6 +1873,7 @@ document.addEventListener('submit', (e) => {
     budget_csv_path: f.elements.budget_csv_path.value,
     calendars,
     ha_entities,
+    ha_names,
     ...(f.elements.ha_weather && { ha_weather: f.elements.ha_weather.value }),
     wall_night_from: f.elements.wall_night_from.value,
     wall_night_to: f.elements.wall_night_to.value,

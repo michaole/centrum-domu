@@ -48,7 +48,8 @@ Dane trzymane są w katalogu `/data` dodatku i trafiają do kopii zapasowych Hom
 
 Ekran „Dziś” może pokazywać kafelki ze stanem wybranych encji HA (np. `cover.brama_garazowa`):
 kolor, stan i czas od ostatniej zmiany, odświeżane co 15 sekund. Tylko odczyt, bez sterowania.
-Encje wybierasz w Ustawienia → Home Assistant.
+Encje wybierasz w Ustawienia → Home Assistant, tam też możesz nadać kafelkowi własną nazwę.
+Brama garażowa z techniczną nazwą w HA (np. „Door 1”) pokazuje się od razu jako „Brama garażowa”.
 
 - **Dodatek HA:** połączenie działa samo (`homeassistant_api: true`), od wersji 0.3.0.
 - **Railway / inny serwer:** ustaw zmienne `HA_URL` (np. `https://xxxx.ui.nabu.casa`) i `HA_TOKEN`
@@ -61,7 +62,8 @@ inną wybierzesz w Ustawienia → Home Assistant. Odświeża się co 10 minut.
 
 ### Ekran na ścianę
 
-Przycisk **Tryb na ścianę** na ekranie „Dziś” włącza duże kafelki bez przewijania (adres `#/wall`), a urządzenie
+Przycisk **Tryb na ścianę** na ekranie „Dziś” włącza duże kafelki bez przewijania (adres `#/wall`): dziś,
+najbliższe 7 dni z kalendarza, lekcje i sprawy wymagające uwagi. Urządzenie
 zapamiętuje ten tryb. Nocą (domyślnie 22:00–6:00, godziny w Ustawieniach) ekran jest przyciemniony, a dotknięcie
 rozjaśnia go na minutę. Po aktualizacji panelu ekran odświeża się sam. „Pełny panel” w rogu wyłącza tryb.
 

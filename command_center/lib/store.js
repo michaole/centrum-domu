@@ -56,13 +56,19 @@ const SETTINGS_DEFAULTS = {
   timetable: cleanTimetable({}),
   waste: cleanWaste({}),
   ha_entities: [],
+  ha_names: {},            // entity id -> tile name chosen in the panel
   ha_weather: '',          // empty = the first weather entity Home Assistant has
   wall_night_from: '22:00', // the wall screen is dimmed between these; empty = never
   wall_night_to: '06:00',
 };
 
-const JSON_SETTINGS = new Set(['calendars', 'timetable', 'waste', 'ha_entities']);
+const JSON_SETTINGS = new Set(['calendars', 'timetable', 'waste', 'ha_entities', 'ha_names']);
 const ENTITY_RE = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+function cleanNames(names) {
+  return Object.fromEntries(Object.entries(names && typeof names === 'object' ? names : {})
+    .map(([id, name]) => [id.trim().toLowerCase(), String(name ?? '').trim().slice(0, 40)])
+    .filter(([id, name]) => ENTITY_RE.test(id) && name));
+}
 function cleanEntities(list) {
   const ids = (Array.isArray(list) ? list : []).map((e) => String(e ?? '').trim().toLowerCase()).filter((e) => ENTITY_RE.test(e));
   return [...new Set(ids)].slice(0, 12);
@@ -168,6 +174,8 @@ export function createStore(db) {
         stmt.run(key, JSON.stringify(cals));
       } else if (key === 'ha_entities') {
         stmt.run(key, JSON.stringify(cleanEntities(data.ha_entities)));
+      } else if (key === 'ha_names') {
+        stmt.run(key, JSON.stringify(cleanNames(data.ha_names)));
       } else if (key === 'ha_weather') {
         stmt.run(key, cleanWeather(data.ha_weather));
       } else if (key === 'wall_night_from' || key === 'wall_night_to') {
