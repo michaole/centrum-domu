@@ -122,7 +122,7 @@ npm test
 | Zmienna       | Domyślnie                | Do czego                                   |
 | ------------- | ------------------------ | ------------------------------------------ |
 | `PORT`        | `4300`                   | Port                                       |
-| `HOST`        | `0.0.0.0`                | `127.0.0.1` = dostęp tylko z tego komputera |
+| `HOST`        | _(wszystkie adresy)_     | `127.0.0.1` = dostęp tylko z tego komputera |
 | `DB_FILE`     | `data/command-center.db` | Plik bazy SQLite                           |
 | `CC_PASSWORD` | _(brak)_                 | Wymagaj hasła (ekran logowania)            |
 | `HA_URL`, `HA_TOKEN` | _(brak)_         | Kafelki HA poza dodatkiem (adres i token)  |
