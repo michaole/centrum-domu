@@ -181,6 +181,34 @@ function send(res, status, body, type = 'text/plain; charset=utf-8', headers = {
   res.end(body);
 }
 
+function parseUrl(raw) {
+  try {
+    const url = new URL(raw, 'http://localhost');
+    decodeURIComponent(url.pathname);
+    return url;
+  } catch {
+    throw new HttpError(400, 'Nieprawidłowy adres.');
+  }
+}
+
+async function handle(req, res) {
+  const url = parseUrl(req.url);
+  if (await handleAuth(req, res, url)) return;
+  if (!url.pathname.startsWith('/api/')) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
+    return serveStatic(url.pathname, res);
+  }
+  for (const r of routes) {
+    const m = r.method === req.method && r.re.exec(url.pathname);
+    if (!m) continue;
+    const body = r.raw ? await readRaw(req, r.raw) : ['POST', 'PUT'].includes(req.method) ? await readBody(req) : {};
+    const out = await r.handler(m, body, url, req);
+    if (out?.raw !== undefined) return send(res, 200, out.raw, out.type, out.headers);
+    return send(res, 200, JSON.stringify(out), 'application/json');
+  }
+  throw new HttpError(404, `Nie ma takiej ścieżki: ${req.method} ${url.pathname}.`);
+}
+
 const PUBLIC_PATHS = new Set(['/healthz', '/login', '/app.css', '/icon.svg']);
 const limiter = createLimiter();
 const clientIp = (req) => (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress;
@@ -224,28 +252,19 @@ async function handleAuth(req, res, url) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://localhost');
-  if (await handleAuth(req, res, url)) return;
-  if (!url.pathname.startsWith('/api/')) {
-    if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
-    return serveStatic(url.pathname, res);
-  }
+  // Nothing may escape from here: an unhandled rejection would stop the whole server.
   try {
-    for (const r of routes) {
-      const m = r.method === req.method && r.re.exec(url.pathname);
-      if (!m) continue;
-      const body = r.raw ? await readRaw(req, r.raw) : ['POST', 'PUT'].includes(req.method) ? await readBody(req) : {};
-      const out = await r.handler(m, body, url, req);
-      if (out?.raw !== undefined) return send(res, 200, out.raw, out.type, out.headers);
-      return send(res, 200, JSON.stringify(out), 'application/json');
-    }
-    throw new HttpError(404, `Nie ma takiej ścieżki: ${req.method} ${url.pathname}.`);
+    await handle(req, res);
   } catch (e) {
     const status = e.status || 500;
     if (status === 500) console.error(e);
+    if (res.headersSent) return res.destroy();
     send(res, status, JSON.stringify({ error: e.message }), 'application/json');
   }
 });
+// Longer than the 15 s between the page's polls, so they reuse one connection
+// instead of racing the server as it closes an idle one (Node's default is 5 s).
+server.keepAliveTimeout = 65_000;
 
 waste.refresh();
 

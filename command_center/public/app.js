@@ -119,9 +119,29 @@ function stockText(p) {
 
 /* ---------- server ---------- */
 
+const READ_TIMEOUT_MS = 20 * 1000;
+const READ_RETRY_MS = [500, 2000];
+const OFFLINE = 'Brak połączenia z panelem. Sprawdź Wi-Fi.';
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// fetch() itself rejects only when no answer came (Safari then says just "Load failed").
+// A tablet waking up often loses its first request, so reads get two more tries;
+// writes do not, because the first one may have been saved.
+async function request(url, options) {
+  const read = options.method === 'GET';
+  for (let i = 0; ; i++) {
+    try {
+      return await fetch(url, read ? { ...options, signal: AbortSignal.timeout(READ_TIMEOUT_MS) } : options);
+    } catch {
+      if (!read || i >= READ_RETRY_MS.length) throw Object.assign(new Error(OFFLINE), { offline: true });
+      await pause(READ_RETRY_MS[i]);
+    }
+  }
+}
+
 // Relative URLs so the app also works behind Home Assistant ingress.
 async function api(method, url, body) {
-  const res = await fetch(url, {
+  const res = await request(url, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : {},
     body: body ? JSON.stringify(body) : undefined,
@@ -1849,7 +1869,11 @@ document.addEventListener('submit', (e) => {
 window.addEventListener('hashchange', () => { $('#view').focus({ preventScroll: true }); window.scrollTo(0, 0); render(); });
 
 // Keep "today" honest on a wall-mounted screen: refresh state every 5 minutes and at midnight.
+// Without a connection it tries again every 15 seconds instead.
+const OFFLINE_RETRY_MS = 15 * 1000;
+let retryTimer;
 async function refresh() {
+  clearTimeout(retryTimer);
   try {
     if ($('#dialog').open) return;
     const before = S;
@@ -1860,9 +1884,13 @@ async function refresh() {
     if (before && before.today !== S.today) events.clear();
     render();
   } catch (e) {
+    const first = !offlineSince;
     offlineSince ||= nowHM();
-    if (route().name === 'wall') render();
-    else toast(e.message, true);
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(refresh, OFFLINE_RETRY_MS);
+    if (!S) $('#view').innerHTML = html`<p class="loading">${e.message} Próbuję ponownie co 15 sekund.</p>`.s;
+    else if (route().name === 'wall') render();
+    else if (first) toast(e.message, true);
   }
 }
 if (!location.hash && wallRemembered()) location.replace('#/wall');
