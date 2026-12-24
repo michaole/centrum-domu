@@ -456,10 +456,10 @@ textarea { min-height: 76px; resize: vertical; }
 
 /* Home Assistant tiles (read-only) */
 .ha-section { margin-bottom: 20px; }
-.ha-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.ha-tiles { display: flex; flex-wrap: wrap; gap: 10px; }
 .ha-tile {
   --c: var(--muted); --soft: var(--surface);
-  display: grid; gap: 2px; padding: 14px 16px; border-radius: var(--radius);
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; max-width: 100%; padding: 7px 14px; border-radius: var(--radius);
   background: var(--soft); border: 1px solid var(--line); border-left: 5px solid var(--c);
 }
 .ha-tile[data-tone="ok"] { --c: var(--ok); --soft: var(--ok-soft); }
@@ -467,10 +467,10 @@ textarea { min-height: 76px; resize: vertical; }
 .ha-tile[data-tone="overdue"] { --c: var(--overdue); --soft: var(--overdue-soft); }
 .ha-tile[data-tone="value"] { --c: var(--accent); }
 .ha-tile .name { font-size: 0.82rem; color: var(--muted); }
-.ha-tile .state { font-family: var(--font-display); font-size: 1.45rem; font-weight: 700; line-height: 1.15; color: var(--c); }
+.ha-tile .state { font-family: var(--font-display); font-size: 1.05rem; font-weight: 700; line-height: 1.3; color: var(--c); }
 .ha-tile[data-tone="value"] .state, .ha-tile[data-tone="none"] .state { color: var(--ink); }
 .ha-tile .since { font-size: 0.82rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-.ha-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 0 20px 10px; }
+.ha-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto; gap: 8px; align-items: center; padding: 0 20px 10px; }
 .settings .help code { font-family: var(--font-mono); font-size: 0.82rem; background: var(--sunken); padding: 1px 5px; border-radius: 4px; }
 
 /* Waste banner, evening before and morning of a collection */
@@ -512,15 +512,21 @@ textarea { min-height: 76px; resize: vertical; }
 .wall .waste-alert.big { padding: 0.8em 1.4em; flex-wrap: nowrap; }
 .wall .waste-alert.big strong { font-size: 2.7em; }
 .wall .waste-alert.big .waste-dots { font-size: 2.2em; }
-.wall .ha-tiles { grid-template-columns: repeat(auto-fit, minmax(11em, 1fr)); gap: 0.8em; }
-.wall .ha-tile { padding: 0.9em 1.1em; }
+.wall .ha-tiles { gap: 0.6em; }
+.wall .ha-tile { gap: 0 0.7em; padding: 0.4em 0.9em; }
 .wall .ha-tile .name, .wall .ha-tile .since { font-size: 0.95em; }
-.wall .ha-tile .state { font-size: 1.7em; }
-.wall-cards { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0.8em; }
-.wall-card { display: flex; flex-direction: column; gap: 0.5em; min-height: 0; padding: 1em 1.1em; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.wall .ha-tile .state { font-size: 1.2em; }
+.wall-cards { flex: 1; min-height: 0; display: flex; gap: 0.8em; }
+.wall-card { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 0.5em; min-height: 0; padding: 1em 1.1em; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.wall-card.wide { flex-grow: 1.5; }
 .wall-card h2 { font-size: 1.35em; }
 .wall-card ul { flex: 1; min-height: 0; overflow: hidden; list-style: none; margin: 0; padding: 0; }
 .wall-card li { padding: 0.3em 0; }
+.wall-card.wide li { padding: 0.12em 0; }
+.wall-card.wide .entry { grid-template-columns: 5.2em 0.7em minmax(0, 1fr); }
+.wall-card.wide .entry .time { white-space: nowrap; }
+.wall-card.wide .wall-day { padding-top: 0.5em; font-size: 0.95em; font-weight: 600; color: var(--accent); }
+.wall-card.wide .wall-day:first-child { padding-top: 0; }
 .wall-card .more { color: var(--muted); font-weight: 600; }
 .wall-card .entry { grid-template-columns: 3.4em 0.7em minmax(0, 1fr); gap: 0.5em; padding: 0; font-size: 1.1em; line-height: 1.3; }
 .wall-card .entry .time { font-size: 0.85em; }
@@ -536,7 +542,7 @@ textarea { min-height: 76px; resize: vertical; }
   .wall { font-size: clamp(11px, min(2.1vw, 1.5vh), 30px); }
   .wall-top { flex-direction: column; align-items: stretch; gap: 1em; }
   .wall #weather { flex: none; }
-  .wall-cards:has(> :nth-child(4)) { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; grid-auto-rows: minmax(0, 1fr); }
+  .wall-cards:has(> :nth-child(4)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
 }
 .wall-night { background: #000; }
 .wall-night main { filter: brightness(0.45); }
