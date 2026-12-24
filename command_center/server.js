@@ -13,7 +13,9 @@ import { createLimiter, hasSession, passwordMatches, sessionCookie, clearCookie 
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 4300;
-const HOST = process.env.HOST || '0.0.0.0';
+// Unset means every address, IPv6 included (IPv4 only where IPv6 is off). Home Assistant's
+// add-on network carries both, and homeassistant.local can send a tablet over either one.
+const HOST = process.env.HOST || undefined;
 const DB_FILE = process.env.DB_FILE || path.join(ROOT, 'data', 'command-center.db');
 const PASSWORD = process.env.CC_PASSWORD || '';
 
