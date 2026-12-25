@@ -45,6 +45,9 @@ zmiana `CC_PASSWORD` wylogowuje wszystkich.
    `https://github.com/michaole/centrum-domu` (repozytorium musi być publiczne).
 2. Zainstaluj **Centrum domu**, włącz „Pokaż na pasku bocznym” i uruchom.
 
+Od wersji 0.6.0 panel widzą wszystkie konta w Home Assistancie, nie tylko administratorzy
+(`panel_admin: false`): cały, razem ze Zdrowiem, Rozliczeniami i Ustawieniami.
+
 Dane trzymane są w katalogu `/data` dodatku i trafiają do kopii zapasowych Home Assistanta.
 
 ### Stan urządzeń z Home Assistanta

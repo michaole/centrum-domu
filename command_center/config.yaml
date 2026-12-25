@@ -13,6 +13,8 @@ ingress: true
 ingress_port: 4300
 panel_icon: mdi:home-analytics
 panel_title: Centrum domu
+# Everyone with an account in Home Assistant sees the panel, not only administrators.
+panel_admin: false
 # Reads Home Assistant states (garage gate tile) and the weather forecast via the Supervisor proxy.
 homeassistant_api: true
 ports:
