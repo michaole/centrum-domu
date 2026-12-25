@@ -1,5 +1,6 @@
 import { addDays, addMonths, parseDay, daysBetween, RANK, UNITS } from './shared/schedule.js';
 import { isNight, wasteNotice } from './shared/wall.js';
+import { AIR_LEVELS, airAdvice, airLevel } from './shared/air.js';
 import { isGarage, tileName } from './shared/tiles.js';
 
 /* ---------- tiny helpers ---------- */
@@ -50,6 +51,8 @@ let haFailed = false;         // the last poll did not reach the app server
 let haList = null;            // entity ids + names for the settings picker
 let weather = null;           // last /api/weather answer: { connected, entity, now, days, error }
 let weatherAt = 0;            // when it was last asked for
+let air = null;               // last /api/air answer: { source, pm25, pm10, change, error }
+let airAt = 0;                // when it was last asked for
 let offlineSince = null;      // 'HH:MM' of the first failed refresh, while the server is unreachable
 let wallAwakeUntil = 0;       // a tap at night lifts the dimming until then
 
@@ -704,7 +707,7 @@ function welcomeView() {
   return html`<header class="page-head"><div><p class="eyebrow">${longToday()}</p><h1>Witaj w domu</h1></div></header>
   ${wasteAlert()}
   ${weatherSection()}
-  ${haSection()}
+  ${statusRow()}
   <section class="panel welcome">
     <h2>Dom, samochód i sprzęty w jednym miejscu</h2>
     <p class="muted">Zacznij od dodania rzeczy, o które dbasz. Każda może mieć powtarzalne zadania (serwis, przeglądy, odkamienianie) i części, których trzymasz zapas (filtry, wycieraczki, baterie).</p>
@@ -744,7 +747,7 @@ function todayView() {
   </header>
   ${wasteAlert()}
   ${weatherSection()}
-  ${haSection()}
+  ${statusRow()}
   <div class="summary ${SPENDING_ENABLED ? '' : 'three'}">
     <a class="stat ${overdue ? 'overdue' : ''}" href="#/tasks"><span class="value">${overdue}</span><span class="label">Zaległe</span></a>
     <a class="stat ${soon ? 'soon' : ''}" href="#/tasks"><span class="value">${soon}</span><span class="label">W ciągu 14 dni</span></a>
@@ -976,7 +979,13 @@ function haSettingsPanel() {
     <div id="ha-rows">${s.ha_entities.map((id, i) => haEntityRow(id, i))}</div>
     <datalist id="ha-entity-list"></datalist>
     ${S.ha_connected ? html`<div class="fields">${fieldHtml({ name: 'ha_weather', label: 'Pogoda na ekranie „Dziś”', type: 'select',
-      options: [['', 'Wybierz automatycznie'], ...(s.ha_weather ? [[s.ha_weather, s.ha_weather]] : [])] }, s.ha_weather)}</div>` : ''}
+      options: [['', 'Wybierz automatycznie'], ...(s.ha_weather ? [[s.ha_weather, s.ha_weather]] : [])] }, s.ha_weather)}
+      ${fieldHtml({ name: 'ha_air', label: 'Jakość powietrza', type: 'select',
+        options: [['', 'Prognoza dla położenia domu'], ['off', 'Nie pokazuj'], ...(s.ha_air && s.ha_air !== 'off' ? [[s.ha_air, s.ha_air]] : [])] }, s.ha_air)}</div>
+    <div class="help">
+      <p>Prognoza (CAMS przez <a href="https://open-meteo.com/en/docs/air-quality-api" target="_blank" rel="noopener">Open-Meteo</a>) obejmuje okolicę około 10 km i korzysta z położenia domu z Home Assistanta, zaokrąglonego tak, żeby nie zdradzać adresu.</p>
+      <p>Dokładniejszy jest pomiar z czujnika w pobliżu: dodaj w Home Assistancie np. integrację Airly albo GIOŚ i wybierz tu jej czujnik PM2.5.</p>
+    </div>` : ''}
   </section>`;
 }
 
@@ -985,12 +994,15 @@ function fillHaList() {
   if (!dl || !haList) return;
   const isWeather = (e) => e.entity_id.startsWith('weather.');
   dl.innerHTML = haList.filter((e) => !isWeather(e)).map((e) => html`<option value="${e.entity_id}">${e.name}</option>`.s).join('');
-  const select = $('#f-ha_weather');
-  for (const e of haList.filter(isWeather)) {
-    const known = [...select.options].find((o) => o.value === e.entity_id);
-    if (known) known.textContent = e.name;
-    else select.add(new Option(e.name, e.entity_id));
-  }
+  const offer = (select, list) => {
+    for (const e of list) {
+      const known = [...select.options].find((o) => o.value === e.entity_id);
+      if (known) known.textContent = e.name;
+      else select.add(new Option(e.name, e.entity_id));
+    }
+  };
+  offer($('#f-ha_weather'), haList.filter(isWeather));
+  offer($('#f-ha_air'), haList.filter((e) => e.device_class === 'pm25'));
 }
 
 /* ---------- weather (from Home Assistant) ---------- */
@@ -1058,6 +1070,41 @@ async function pollWeather() {
   fitWall();
 }
 
+/* ---------- air quality ---------- */
+
+function airHtml() {
+  if (!air || (!air.source && !air.error)) return '';
+  const town = S.settings.waste.town;
+  const name = html`<span class="name">Powietrze${town ? `, ${town}` : ''}</span>`;
+  if (air.error) return html`<div class="ha-tile" data-tone="none" title="${air.error}">${name}<span class="state">Brak danych</span></div>`;
+  const level = airLevel(air);
+  const look = AIR_LEVELS[level];
+  const time = air.change > Date.now() ? new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit' }).format(air.change) : '';
+  const dust = [['PM2.5', air.pm25], ['PM10', air.pm10]].filter(([, v]) => v != null).map(([k, v]) => `${k}: ${num(Math.round(v))}`).join(', ');
+  return html`<div class="ha-tile" data-tone="${look.tone}" title="${dust} µg/m³">
+    ${name}
+    <span class="state">${look.label}</span>
+    <span class="since">${airAdvice(level, time)}</span>
+    <span class="since source">${air.source === 'forecast' ? 'prognoza CAMS / Open-Meteo' : 'pomiar z czujnika'}</span>
+  </div>`;
+}
+
+// Air quality and the Home Assistant tiles share a row where there is room.
+const statusRow = () => html`<div class="status-row"><section class="ha-section" id="air">${airHtml()}</section>${haSection()}</div>`;
+
+async function pollAir() {
+  if (!S?.ha_connected || document.hidden || Date.now() - airAt < 5 * 60 * 1000) return;
+  airAt = Date.now();
+  try {
+    air = await api('GET', 'api/air');
+  } catch {
+    return;
+  }
+  const el = $('#air');
+  if (el) el.innerHTML = airHtml().s ?? '';
+  fitWall();
+}
+
 /* ---------- wall screen ---------- */
 
 const WALL_KEY = 'centrum-domu-wall';
@@ -1107,7 +1154,7 @@ function wallView() {
       ${weatherSection()}
     </header>
     ${wasteAlert({ bigOnly: true })}
-    ${haSection()}
+    ${statusRow()}
     <div class="wall-cards">
       ${wallCard('Dziś', eventsOn(S.today), nothing)}
       ${wallCard('Najbliższe 7 dni', week, nothing, true)}
@@ -1751,7 +1798,7 @@ function render() {
   main.innerHTML = view().s;
   window.scrollTo(0, scroll);
   if (name === 'settings') fillHaList();
-  if (name === 'today' || name === 'wall') { pollHa(); pollWeather(); }
+  if (name === 'today' || name === 'wall') { pollHa(); pollWeather(); pollAir(); }
   fitWall();
   document.querySelectorAll('.nav [data-route]').forEach((a) => (a.dataset.route === name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const home = S.settings.household && S.settings.household !== 'Dom' ? S.settings.household : 'Centrum domu';
@@ -1858,6 +1905,8 @@ document.addEventListener('submit', (e) => {
   haData = null;
   weather = null;
   weatherAt = 0;
+  air = null;
+  airAt = 0;
   attempt(() => send('PUT', 'api/settings', {
     household: f.elements.household.value,
     currency: f.elements.currency.value.toUpperCase(),
@@ -1875,6 +1924,7 @@ document.addEventListener('submit', (e) => {
     ha_entities,
     ha_names,
     ...(f.elements.ha_weather && { ha_weather: f.elements.ha_weather.value }),
+    ...(f.elements.ha_air && { ha_air: f.elements.ha_air.value }),
     wall_night_from: f.elements.wall_night_from.value,
     wall_night_to: f.elements.wall_night_to.value,
   }, 'Zapisano ustawienia'));
