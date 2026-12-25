@@ -58,6 +58,7 @@ const SETTINGS_DEFAULTS = {
   ha_entities: [],
   ha_names: {},            // entity id -> tile name chosen in the panel
   ha_weather: '',          // empty = the first weather entity Home Assistant has
+  ha_air: '',              // PM2.5 sensor; empty = forecast for the home location, 'off' = hidden
   wall_night_from: '22:00', // the wall screen is dimmed between these; empty = never
   wall_night_to: '06:00',
 };
@@ -74,6 +75,7 @@ function cleanEntities(list) {
   return [...new Set(ids)].slice(0, 12);
 }
 const cleanWeather = (v) => (/^weather\.[a-z0-9_]+$/.test(String(v ?? '').trim()) ? String(v).trim() : '');
+const cleanAir = (v) => (/^(off|sensor\.[a-z0-9_]+)$/.test(String(v ?? '').trim()) ? String(v).trim() : '');
 const cleanTime = (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v ?? '')) ? v : '');
 function cleanWaste(w) {
   return Object.fromEntries(['town', 'district', 'street', 'number'].map((k) => [k, String(w?.[k] ?? '').trim().slice(0, 80)]));
@@ -178,6 +180,8 @@ export function createStore(db) {
         stmt.run(key, JSON.stringify(cleanNames(data.ha_names)));
       } else if (key === 'ha_weather') {
         stmt.run(key, cleanWeather(data.ha_weather));
+      } else if (key === 'ha_air') {
+        stmt.run(key, cleanAir(data.ha_air));
       } else if (key === 'wall_night_from' || key === 'wall_night_to') {
         stmt.run(key, cleanTime(data[key]));
       } else if (key === 'waste') {

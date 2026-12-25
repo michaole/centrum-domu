@@ -455,7 +455,9 @@ textarea { min-height: 76px; resize: vertical; }
 }
 
 /* Home Assistant tiles (read-only) */
-.ha-section { margin-bottom: 20px; }
+.status-row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+.status-row > :empty, .status-row:not(:has(.ha-tile, .note)) { display: none; }
+.ha-section { min-width: 0; }
 .ha-tiles { display: flex; flex-wrap: wrap; gap: 10px; }
 .ha-tile {
   --c: var(--muted); --soft: var(--surface);
@@ -508,7 +510,9 @@ textarea { min-height: 76px; resize: vertical; }
 .wall #weather { flex: 0 1 46em; min-width: 0; }
 .wall .weather { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8em; margin: 0; }
 .wall .w-now, .wall .w-day { padding: 0.8em 1em; gap: 0.8em; }
-.wall .waste-alert, .wall .ha-section { margin: 0; }
+.wall .waste-alert, .wall .status-row { margin: 0; }
+.wall .status-row { gap: 0.6em; }
+.wall .ha-tile .source { display: none; }
 .wall .waste-alert.big { padding: 0.8em 1.4em; flex-wrap: nowrap; }
 .wall .waste-alert.big strong { font-size: 2.7em; }
 .wall .waste-alert.big .waste-dots { font-size: 2.2em; }

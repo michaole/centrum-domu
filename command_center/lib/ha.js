@@ -103,7 +103,7 @@ export function createHa(getEntities, { env = process.env, fetcher = fetch, getW
     const all = (await call(conn, '/states')) || [];
     const data = all
       .filter((s) => PICK_DOMAINS.has(s.entity_id.split('.')[0]))
-      .map((s) => ({ entity_id: s.entity_id, name: String(s.attributes?.friendly_name || s.entity_id) }))
+      .map((s) => ({ entity_id: s.entity_id, name: String(s.attributes?.friendly_name || s.entity_id), device_class: s.attributes?.device_class ?? null }))
       .sort((a, b) => a.entity_id.localeCompare(b.entity_id));
     list = { at: Date.now(), data };
     return data;
@@ -153,5 +153,21 @@ export function createHa(getEntities, { env = process.env, fetcher = fetch, getW
     return forecast.data;
   }
 
-  return { states, entities, weather, connected: () => Boolean(haConnection(env)) };
+  // One entity as it is now, or null when HA does not have it.
+  async function read(id) {
+    const conn = haConnection(env);
+    const s = conn && isEntityId(id) ? await call(conn, `/states/${id}`) : null;
+    return s && pickState(s);
+  }
+
+  // Home location from HA's general settings, for services that need coordinates.
+  async function home() {
+    const conn = haConnection(env);
+    const c = conn && await call(conn, '/config');
+    const latitude = number(c?.latitude);
+    const longitude = number(c?.longitude);
+    return latitude == null || longitude == null ? null : { latitude, longitude };
+  }
+
+  return { states, entities, weather, read, home, connected: () => Boolean(haConnection(env)) };
 }
