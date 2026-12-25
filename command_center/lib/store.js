@@ -1,4 +1,5 @@
 import { taskSchedule, partSchedule, localToday, addDays, addInterval } from '../shared/schedule.js';
+import { PACKING_TEMPLATES, sameName, splitItems } from '../shared/packing.js';
 import { appendExpense, expenseRow, resolvePath } from './budget.js';
 
 const COLUMNS = {
@@ -9,6 +10,8 @@ const COLUMNS = {
     'unit_cost', 'buy_url', 'budget_category', 'notes'],
   log: ['item_id', 'task_id', 'part_id', 'person', 'date', 'title', 'km', 'cost', 'budget_category', 'note'],
   settlements: ['date', 'title', 'amount', 'paid_by', 'split', 'kind', 'note'],
+  lists: ['name', 'date'],
+  list_items: ['list_id', 'name', 'packed'],
 };
 
 // How much one settlement entry moves the balance; positive = partner owes me.
@@ -229,6 +232,7 @@ export function createStore(db) {
       settlements,
       balance: settlementBalance(settlements),
       files: Object.fromEntries(all('SELECT key, updated_at FROM files').map((f) => [f.key, f.updated_at])),
+      lists: lists(),
       settings: s,
       budget: { path: s.budget_csv_path, resolved: resolvePath(s.budget_csv_path), error: budgetError },
     };
@@ -326,6 +330,62 @@ export function createStore(db) {
     });
   }
 
+  function lists() {
+    const items = all('SELECT id, list_id, name, packed FROM list_items ORDER BY id DESC');
+    return all('SELECT id, name, date FROM lists ORDER BY id DESC').map((l) => ({
+      ...l,
+      items: items.filter((i) => i.list_id === l.id).map(({ id, name, packed }) => ({ id, name, packed: Boolean(packed) })),
+    }));
+  }
+
+  function listHead(data) {
+    const name = String(data.name ?? '').trim().slice(0, 80);
+    if (!name) throw new HttpError(400, 'Podaj nazwę listy.');
+    const date = data.date || null;
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, 'Nieprawidłowa data.');
+    return { name, date };
+  }
+
+  // The newest item is shown first, so a batch goes in backwards to be read in its own order.
+  const insertItems = (listId, names) => [...names].reverse().forEach((name) => insert('list_items', { list_id: listId, name }));
+
+  // `from` is where the first items come from: "template:<key>", "list:<id>" (all unpacked again) or nothing.
+  function createList(data) {
+    const head = listHead(data);
+    const [source, key] = String(data.from ?? '').split(':');
+    return transaction(() => {
+      let names = [];
+      if (source === 'template') names = PACKING_TEMPLATES.find((t) => t.key === key)?.items ?? [];
+      if (source === 'list') {
+        find('lists', Number(key));
+        names = all('SELECT name FROM list_items WHERE list_id = ? ORDER BY id DESC', Number(key)).map((i) => i.name);
+      }
+      const id = insert('lists', head);
+      insertItems(id, names);
+      return id;
+    });
+  }
+
+  const updateList = (id, data) => update('lists', id, listHead(data));
+
+  // Two people often think of the same thing, so what is already on the list is not added again.
+  function addListItems(listId, text) {
+    const names = splitItems(text);
+    if (!names.length) throw new HttpError(400, 'Wpisz, co zabrać.');
+    return transaction(() => {
+      find('lists', listId);
+      const have = all('SELECT name FROM list_items WHERE list_id = ?', listId).map((i) => i.name);
+      const already = names.filter((n) => have.some((h) => sameName(h, n)));
+      const added = names.filter((n) => !already.includes(n));
+      if (have.length + added.length > 500) throw new HttpError(400, 'Na liście może być najwyżej 500 rzeczy.');
+      insertItems(listId, added);
+      return { already };
+    });
+  }
+
+  // The wanted state is sent, not a toggle, so two people ticking the same thing agree.
+  const packItem = (id, packed) => update('list_items', id, { packed: Boolean(packed) });
+
   function putFile(key, mime, data) {
     db.prepare(`INSERT INTO files (key, mime, data, updated_at) VALUES (?, ?, ?, datetime('now'))
       ON CONFLICT(key) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at`).run(key, mime, data);
@@ -384,6 +444,7 @@ export function createStore(db) {
 
   return {
     state, settings, saveSettings, insert, update, remove, find, addLog,
-    completeTask, replacePart, restockPart, updateOdometer, saveCar, putFile, getFile, deleteFile, isEmpty, seedExamples,
+    completeTask, replacePart, restockPart, updateOdometer, saveCar,
+    lists, createList, updateList, addListItems, packItem, putFile, getFile, deleteFile, isEmpty, seedExamples,
   };
 }

@@ -78,6 +78,22 @@ CREATE TABLE IF NOT EXISTS settlements (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Things to take on a trip; everyone in the household edits the same lists.
+CREATE TABLE IF NOT EXISTS lists (
+  id         INTEGER PRIMARY KEY,
+  name       TEXT NOT NULL,
+  date       TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS list_items (
+  id         INTEGER PRIMARY KEY,
+  list_id    INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
+  name       TEXT NOT NULL,
+  packed     INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Small uploaded images, such as the photo of the school timetable.
 CREATE TABLE IF NOT EXISTS files (
   key        TEXT PRIMARY KEY,

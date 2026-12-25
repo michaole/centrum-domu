@@ -9,6 +9,9 @@ Działa jako dodatek do Home Assistanta albo samodzielnie na dowolnym komputerze
   pogoda z Home Assistanta i baner „Jutro: plastik”, duży od 17:00 w przeddzień i do 12:00 w dniu wywozu.
 - **Kalendarz**: widok miesiąca łączący kalendarz rodzinny (iCloud lub Google) z terminami zadań i wywozu śmieci.
 - **Zadania**: powtarzalne prace (co 6 tygodni, co rok, co 15 000 km, co nastąpi pierwsze) i jednorazowe przypomnienia.
+- **Listy**: rzeczy do zabrania na wyjazd. Każdy domownik dopisuje i odhacza ze swojego telefonu, a zmiany widać
+  u innych po kilku sekundach. Nową listę można zacząć od gotowej albo od kopii poprzedniej; na 14 dni przed wyjazdem
+  pokazuje się też na ekranie „Dziś”.
 - **Samochody**: dla każdego auta numer rejestracyjny, przebieg, data następnego badania technicznego
   i przegląd według daty albo przebiegu.
 - **Ogród**: zadania ogrodowe z szybkim dodawaniem typowych prac (koszenie, podlewanie, nawożenie, żywopłot, zazimowanie…).
@@ -158,6 +161,7 @@ command_center/
   server.js                   serwer HTTP i API
   lib/                        baza, logika zadań i części, iCal, Ecoharmonogram, CSV budżetu, logowanie
   shared/schedule.js          terminy i statusy (serwer + przeglądarka)
+  shared/packing.js           gotowe listy na wyjazd (serwer + przeglądarka)
   public/                     aplikacja webowa
   test/                       testy node:test
 ```
