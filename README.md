@@ -66,6 +66,17 @@ Brama garażowa z techniczną nazwą w HA (np. „Door 1”) pokazuje się od ra
 Ekran „Dziś” pokazuje pogodę teraz, dziś i jutro z encji `weather.*` w HA. Panel bierze pierwszą znalezioną;
 inną wybierzesz w Ustawienia → Home Assistant. Odświeża się co 10 minut.
 
+### Jakość powietrza
+
+Kafelek „Powietrze” na ekranie „Dziś” i na ścianie pokazuje klasę według polskiego indeksu dla pyłów PM2.5 i PM10
+oraz podpowiedź, czy wietrzyć i do której (albo od której) godziny. Źródło wybierasz w Ustawienia → Home Assistant:
+
+- **Prognoza dla położenia domu** (domyślnie): model CAMS przez [Open-Meteo](https://open-meteo.com/en/docs/air-quality-api),
+  bez klucza, odświeżany co godzinę. Panel bierze położenie domu z HA i wysyła je do Open-Meteo zaokrąglone do 0,1°
+  (około 10 km). Prognoza opisuje okolicę, więc dymu z komina sąsiada nie zobaczy.
+- **Czujnik PM2.5 z HA**: pomiar z najbliższej stacji, np. z integracji Airly albo GIOŚ. Gdy czujnik milczy, wraca prognoza.
+- **Nie pokazuj**: kafelek znika i panel o nic nie pyta.
+
 ### Ekran na ścianę
 
 Przycisk **Tryb na ścianę** na ekranie „Dziś” włącza duże kafelki bez przewijania (adres `#/wall`): dziś,

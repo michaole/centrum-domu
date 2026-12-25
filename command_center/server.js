@@ -9,6 +9,7 @@ import { CSV_HEADER, csvLine, expenseRow } from './lib/budget.js';
 import { localToday, addDays } from './shared/schedule.js';
 import { createWaste } from './lib/waste.js';
 import { createHa } from './lib/ha.js';
+import { createAir } from './lib/air.js';
 import { createLimiter, hasSession, passwordMatches, sessionCookie, clearCookie } from './lib/auth.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -35,6 +36,7 @@ const route = (method, pattern, handler, opts = {}) => routes.push({ method, re:
 const id = (m) => Number(m[1]);
 const waste = createWaste(() => store.settings().waste);
 const ha = createHa(() => store.settings().ha_entities, { getWeather: () => store.settings().ha_weather });
+const air = createAir(ha, () => store.settings().ha_air);
 const state = () => {
   const s = store.state();
   return { ...s, version: VERSION, auth: Boolean(PASSWORD), waste: waste.snapshot(s.today), ha_connected: ha.connected() };
@@ -66,6 +68,7 @@ route('GET', '/api/summary', () => {
 route('GET', '/api/ha', () => ha.states());
 route('GET', '/api/ha/entities', () => ha.entities());
 route('GET', '/api/weather', () => ha.weather());
+route('GET', '/api/air', () => air());
 route('POST', '/api/demo', () => {
   if (!store.isEmpty()) throw new HttpError(409, 'Przykładowe dane można wczytać tylko do pustej aplikacji.');
   store.seedExamples();

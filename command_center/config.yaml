@@ -15,7 +15,7 @@ panel_icon: mdi:home-analytics
 panel_title: Centrum domu
 # Everyone with an account in Home Assistant sees the panel, not only administrators.
 panel_admin: false
-# Reads Home Assistant states (garage gate tile) and the weather forecast via the Supervisor proxy.
+# Reads Home Assistant states (garage gate tile), the home location (air quality) and the weather forecast via the Supervisor proxy.
 homeassistant_api: true
 ports:
   4300/tcp: null
