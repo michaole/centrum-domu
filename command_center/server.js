@@ -89,6 +89,15 @@ route('POST', '/api/parts/(\\d+)/restock', (m, body) => { store.restockPart(id(m
 route('POST', '/api/items/(\\d+)/odometer', (m, body) => { store.updateOdometer(id(m), body); return state(); });
 route('POST', '/api/cars', (_, body) => { store.saveCar(null, body); return state(); });
 route('PUT', '/api/cars/(\\d+)', (m, body) => { store.saveCar(id(m), body); return state(); });
+// Trip lists. Phones showing one poll /api/lists, so it stays much smaller than the whole state.
+route('GET', '/api/lists', () => ({ lists: store.lists() }));
+route('POST', '/api/lists', (_, body) => { const created = store.createList(body); return { ...state(), created }; });
+route('PUT', '/api/lists/(\\d+)', (m, body) => { store.updateList(id(m), body); return state(); });
+route('DELETE', '/api/lists/(\\d+)', (m) => { store.remove('lists', id(m)); return state(); });
+route('POST', '/api/lists/(\\d+)/items', (m, body) => { const { already } = store.addListItems(id(m), body.text); return { ...state(), already }; });
+route('PUT', '/api/list_items/(\\d+)', (m, body) => { store.packItem(id(m), body.packed); return state(); });
+route('DELETE', '/api/list_items/(\\d+)', (m) => { store.remove('list_items', id(m)); return state(); });
+
 // Uploaded images (the timetable photo). The browser shrinks photos before sending them.
 const FILE_KEYS = new Set(['timetable']);
 const MAX_FILE = 8 * 1024 * 1024;

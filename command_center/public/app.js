@@ -1,5 +1,6 @@
 import { addDays, addMonths, parseDay, daysBetween, RANK, UNITS } from './shared/schedule.js';
 import { isNight, wasteNotice } from './shared/wall.js';
+import { PACKING_TEMPLATES, sortLists } from './shared/packing.js';
 import { AIR_LEVELS, airAdvice, airLevel } from './shared/air.js';
 import { isGarage, tileName } from './shared/tiles.js';
 
@@ -55,6 +56,9 @@ let air = null;               // last /api/air answer: { source, pm25, pm10, cha
 let airAt = 0;                // when it was last asked for
 let offlineSince = null;      // 'HH:MM' of the first failed refresh, while the server is unreachable
 let wallAwakeUntil = 0;       // a tap at night lifts the dimming until then
+
+let listWrites = 0;           // counts list changes, so a slower poll cannot bring back an older list
+let listsStale = false;       // the last poll of the open list did not reach the server
 
 // The Spending tab is switched off for now; costs are still recorded and shown per thing.
 const SPENDING_ENABLED = false;
@@ -762,6 +766,7 @@ function todayView() {
         : html`<p class="empty">Wszystko w porządku. Przez najbliższe dwa tygodnie nic nie wypada.</p>`}
     </section>
     <div>
+      ${tripsPanel()}
       <section class="panel">
         <header><h2>Najbliższe 7 dni</h2><a class="btn small ghost" href="#/calendar">Kalendarz</a></header>
         ${agendaHtml(S.today, weekEnd, data)}
@@ -1068,6 +1073,176 @@ async function pollWeather() {
   const el = $('#weather');
   if (el) el.innerHTML = weatherHtml().s;
   fitWall();
+}
+
+/* ---------- trip lists ---------- */
+
+const listOf = (id) => S.lists.find((l) => l.id === id);
+const packedCount = (l) => l.items.filter((i) => i.packed).length;
+const listProgress = (l) => (l.items.length ? `Spakowane ${packedCount(l)} z ${l.items.length}` : 'Lista jest pusta');
+const listWhen = (l) => {
+  if (!l.date) return '';
+  const days = daysBetween(S.today, l.date);
+  return days < 0 ? fmtFullDate(l.date) : `${fmtDate(l.date, { weekday: 'long', day: 'numeric', month: 'short' })}, ${relDays(days)}`;
+};
+const progressBar = (l) => html`<span class="track"><span class="fill" style="width:${l.items.length ? (packedCount(l) / l.items.length) * 100 : 0}%"></span></span>`;
+
+function listCard(l) {
+  return html`<a class="thing" href="#/lists/${l.id}">
+    <div>${l.date ? html`<p class="kind">${listWhen(l)}</p>` : ''}<h3>${l.name}</h3></div>
+    ${progressBar(l)}
+    <div class="facts"><span>${listProgress(l)}</span></div>
+  </a>`;
+}
+
+function listsView() {
+  const { ahead, past } = sortLists(S.lists, S.today);
+  return html`<header class="page-head">
+    <div><p class="eyebrow">Co zabrać na wyjazd</p><h1>Listy</h1></div>
+    <div class="actions"><button class="btn primary" data-act="new-list">Nowa lista</button></div>
+  </header>
+  ${ahead.length ? html`<section class="section"><div class="things">${ahead.map(listCard)}</div></section>` : ''}
+  ${past.length ? html`<section class="section"><h2>Wcześniejsze</h2><div class="things">${past.map(listCard)}</div></section>` : ''}
+  ${S.lists.length ? '' : html`<div class="panel empty">Zrób listę rzeczy na wyjazd. Każdy domownik może do niej dopisywać i odhaczać ze swojego telefonu.
+    <button class="btn primary" data-act="new-list">Nowa lista</button></div>`}`;
+}
+
+function listRow(i) {
+  const armed = armedDelete === `list_items:${i.id}`;
+  return html`<li class="pack ${i.packed ? 'packed' : ''}">
+    <label><input type="checkbox" id="pack-${i.id}" data-change="pack" data-id="${i.id}" ${i.packed ? new Raw('checked') : ''}><span>${i.name}</span></label>
+    <button class="${armed ? 'btn small danger armed' : 'icon-btn'}" data-act="delete" data-kind="list_items" data-id="${i.id}"
+      data-done="Usunięto: ${i.name}" aria-label="Usuń: ${i.name}">${armed ? 'Usunąć?' : '×'}</button>
+  </li>`;
+}
+
+const listHeadHtml = (l) => html`<a class="back" href="#/lists">← Listy</a>
+  <div class="page-head" style="margin:0">
+    <div>${l.date ? html`<p class="eyebrow">${listWhen(l)}</p>` : ''}<h1>${l.name}</h1></div>
+    <div class="actions"><button class="btn" data-act="edit-list" data-id="${l.id}">Edytuj</button></div>
+  </div>`;
+
+function listBodyHtml(l) {
+  const left = l.items.filter((i) => !i.packed);
+  const packed = l.items.filter((i) => i.packed);
+  return html`${listsStale ? html`<p class="note error">Brak połączenia z panelem, lista może być nieaktualna.</p>` : ''}
+  ${l.items.length ? html`<div class="pack-progress">${progressBar(l)}<span class="muted">${left.length ? listProgress(l) : 'Wszystko spakowane'}</span></div>` : ''}
+  ${left.length ? html`<ul class="panel packs">${left.map(listRow)}</ul>` : ''}
+  ${packed.length ? html`<section class="section"><h2>Spakowane</h2><ul class="panel packs">${packed.map(listRow)}</ul></section>` : ''}
+  ${l.items.length ? '' : html`<div class="panel empty">Lista jest pusta. Wpisz pierwszą rzecz powyżej.</div>`}`;
+}
+
+function listView(id) {
+  const l = listOf(id);
+  if (!l) return html`<p class="empty">Tej listy już nie ma. <a href="#/lists">Wróć do list</a></p>`;
+  return html`<div class="list-page" id="list-page" data-id="${id}">
+    <header class="detail-head" id="list-head">${listHeadHtml(l)}</header>
+    <form class="pack-add" id="list-add" novalidate>
+      <input id="list-new" name="text" placeholder="Co zabrać?" aria-label="Co zabrać" autocomplete="off" enterkeyhint="done" maxlength="2000">
+      <button class="btn primary">Dodaj</button>
+      <p class="muted">Kilka rzeczy naraz rozdziel przecinkami.</p>
+    </form>
+    <div id="list-body">${listBodyHtml(l)}</div>
+  </div>`;
+}
+
+// Redraws an open list around its input, so a change made on another phone
+// neither clears what is being typed here nor closes the keyboard.
+function redrawList(id) {
+  const l = listOf(id);
+  if (!l || $('#list-page')?.dataset.id !== String(id)) return false;
+  const focused = document.activeElement?.id;
+  $('#list-head').innerHTML = listHeadHtml(l).s;
+  $('#list-body').innerHTML = listBodyHtml(l).s;
+  if (focused && document.activeElement?.id !== focused) document.getElementById(focused)?.focus({ preventScroll: true });
+  return true;
+}
+
+function listDialog(list = null) {
+  const { ahead, past } = sortLists(S.lists, S.today);
+  const fields = [
+    { name: 'name', label: 'Dokąd lub po co', required: true, placeholder: 'np. Do rodziców, Wycieczka w góry' },
+    { name: 'date', label: 'Data wyjazdu', type: 'date', hint: 'Niewymagana. Na 14 dni przed wyjazdem lista pokaże się na ekranie „Dziś”.' },
+    !list && { name: 'from', label: 'Zacznij od', type: 'select', options: [
+      ['', 'Pusta lista'],
+      ...PACKING_TEMPLATES.map((t) => [`template:${t.key}`, `Gotowa: ${t.name}`]),
+      ...[...ahead, ...past].filter((l) => l.items.length).map((l) => [`list:${l.id}`, `Kopia: ${l.name}${l.date ? `, ${fmtFullDate(l.date)}` : ''}`]),
+    ] },
+  ].filter(Boolean);
+  openForm({
+    title: list ? 'Edytuj listę' : 'Nowa lista',
+    fields,
+    values: list || {},
+    submitLabel: list ? 'Zapisz' : 'Utwórz listę',
+    onSubmit: async (d) => {
+      listWrites++;
+      if (list) return send('PUT', `api/lists/${list.id}`, d, 'Zapisano');
+      await send('POST', 'api/lists', d, `Dodano: ${d.name}`);
+      location.hash = `#/lists/${S.created}`;
+    },
+    onDelete: list && (async () => {
+      listWrites++;
+      await send('DELETE', `api/lists/${list.id}`, null, `Usunięto: ${list.name}`);
+      location.hash = '#/lists';
+    }),
+  });
+}
+
+async function addToList(input) {
+  const text = input.value.trim();
+  input.focus();
+  if (!text) return;
+  // Cleared at once so the next thing can be typed; put back if it could not be saved.
+  input.value = '';
+  listWrites++;
+  try {
+    await send('POST', `api/lists/${Number($('#list-page').dataset.id)}/items`, { text });
+    if (S.already.length) toast(`Już jest na liście: ${S.already.join(', ')}`);
+  } catch (e) {
+    if (!input.value) input.value = text;
+    toast(e.message, true);
+  }
+}
+
+async function packItem(box) {
+  listWrites++;
+  try {
+    await send('PUT', `api/list_items/${box.dataset.id}`, { packed: box.checked });
+  } catch (e) {
+    toast(e.message, true);
+    render(); // the tick goes back to what the server last said
+  }
+}
+
+// Others may be adding at the same moment, so an open list is refreshed every 3 seconds.
+async function pollLists() {
+  if (!S || document.hidden || route().name !== 'lists') return;
+  const writes = listWrites;
+  let lists = S.lists;
+  let stale = false;
+  try {
+    ({ lists } = await api('GET', 'api/lists'));
+  } catch {
+    stale = true;
+  }
+  if (writes !== listWrites || (stale === listsStale && JSON.stringify(lists) === JSON.stringify(S.lists))) return;
+  listsStale = stale;
+  S.lists = lists;
+  if (route().name === 'lists') render();
+}
+(function loop() { setTimeout(() => pollLists().finally(loop), 3000); })();
+
+// Trips within two weeks, on the Today screen.
+function tripsPanel() {
+  const soon = sortLists(S.lists, S.today).ahead.filter((l) => l.date && l.date <= addDays(S.today, 14));
+  if (!soon.length) return '';
+  return html`<section class="panel" style="margin-bottom:24px">
+    <header><h2>Do spakowania</h2><a class="btn small ghost" href="#/lists">Listy</a></header>
+    <ul class="rows plain-list">${soon.map((l) => html`<li class="row">
+      <div class="main"><span class="title">${l.name}</span><span class="meta"><span>${listWhen(l)}</span><span>${listProgress(l)}</span></span></div>
+      <div class="row-actions"><a class="btn small" href="#/lists/${l.id}">Otwórz</a></div>
+    </li>`)}</ul>
+  </section>`;
 }
 
 /* ---------- air quality ---------- */
@@ -1780,7 +1955,7 @@ function settingsView() {
 
 /* ---------- render + routing ---------- */
 
-const TITLES = { today: 'Dziś', wall: 'Dziś', calendar: 'Kalendarz', tasks: 'Zadania', cars: 'Samochody', garden: 'Ogród', health: 'Zdrowie', school: 'Plan lekcji', things: 'Rzeczy', parts: 'Części', settle: 'Rozliczenia', spending: 'Wydatki', settings: 'Ustawienia' };
+const TITLES = { today: 'Dziś', wall: 'Dziś', calendar: 'Kalendarz', tasks: 'Zadania', lists: 'Listy', cars: 'Samochody', garden: 'Ogród', health: 'Zdrowie', school: 'Plan lekcji', things: 'Rzeczy', parts: 'Części', settle: 'Rozliczenia', spending: 'Wydatki', settings: 'Ustawienia' };
 
 function route() {
   const [, name = 'today', arg] = location.hash.split('/');
@@ -1790,12 +1965,12 @@ function route() {
 function render() {
   if (!S) return;
   const { name, arg } = route();
-  const views = { today: todayView, wall: wallView, calendar: calendarView, tasks: tasksView, cars: carsView, garden: gardenView, health: healthView, school: schoolView, things: arg ? () => thingView(Number(arg)) : thingsView, parts: partsView, settle: settleView, spending: SPENDING_ENABLED ? spendingView : todayView, settings: settingsView };
+  const views = { today: todayView, wall: wallView, calendar: calendarView, tasks: tasksView, lists: arg ? () => listView(Number(arg)) : listsView, cars: carsView, garden: gardenView, health: healthView, school: schoolView, things: arg ? () => thingView(Number(arg)) : thingsView, parts: partsView, settle: settleView, spending: SPENDING_ENABLED ? spendingView : todayView, settings: settingsView };
   const view = views[name] || todayView;
   const main = $('#view');
   const scroll = window.scrollY;
   applyWall(name === 'wall');
-  main.innerHTML = view().s;
+  if (!(name === 'lists' && arg && redrawList(Number(arg)))) main.innerHTML = view().s;
   window.scrollTo(0, scroll);
   if (name === 'settings') fillHaList();
   if (name === 'today' || name === 'wall') { pollHa(); pollWeather(); pollAir(); }
@@ -1812,6 +1987,8 @@ const actions = {
   'new-task': (el) => taskDialog(null, el.dataset.item ? Number(el.dataset.item) : null),
   'edit-task': (el) => { const t = byId(S.tasks, el); return t.kind === 'health' ? healthDialog(t) : taskDialog(t); },
   'done-task': (el) => completeDialog(byId(S.tasks, el)),
+  'new-list': () => listDialog(),
+  'edit-list': (el) => listDialog(byId(S.lists, el)),
   'new-item': () => itemDialog(),
   'new-car': () => carDialog(),
   'new-health': (el) => healthDialog(null, {
@@ -1855,6 +2032,7 @@ const actions = {
       return;
     }
     armedDelete = null;
+    listWrites++;
     attempt(() => send('DELETE', `api/${el.dataset.kind}/${el.dataset.id}`, null, el.dataset.done));
   },
   'edit-log': (el) => expenseDialog(byId(S.log, el)),
@@ -1881,10 +2059,12 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('change', (e) => {
   if (e.target.dataset.change === 'year') { spendYear = e.target.value; render(); }
+  if (e.target.dataset.change === 'pack') packItem(e.target);
   if (e.target.dataset.change === 'tt-photo' && e.target.files[0]) attempt(() => uploadTimetablePhoto(e.target.files[0]));
 });
 
 document.addEventListener('submit', (e) => {
+  if (e.target.id === 'list-add') { e.preventDefault(); addToList(e.target.elements.text); return; }
   if (e.target.id !== 'settings-form') return;
   e.preventDefault();
   const f = e.target;
