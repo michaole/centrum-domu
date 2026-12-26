@@ -2,6 +2,7 @@ import { addDays, addMonths, parseDay, daysBetween, RANK, UNITS } from './shared
 import { isNight, wasteNotice } from './shared/wall.js';
 import { PACKING_TEMPLATES, sortLists } from './shared/packing.js';
 import { AIR_LEVELS, airAdvice, airLevel } from './shared/air.js';
+import { WEEKDAYS, hasPlan, hours, nextPlanDay, parsePlan, planText, weekdayOf } from './shared/timetable.js';
 import { isGarage, tileName } from './shared/tiles.js';
 
 /* ---------- tiny helpers ---------- */
@@ -1310,30 +1311,40 @@ function applyWall(on) {
   else delete document.documentElement.dataset.theme;
 }
 
-const wallCard = (title, items, empty, wide = false) => html`<section class="wall-card ${wide ? 'wide' : ''}">
+const wallCard = (title, items, empty, kind = '') => html`<section class="wall-card ${kind}">
   <h2>${title}</h2>
   ${items.length ? html`<ul>${items.map((i) => (i.day ? html`<li class="wall-day">${i.day}</li>` : html`<li>${i}</li>`))}</ul>` : html`<p class="muted">${empty}</p>`}
 </section>`;
 
+// Today's plan, or tomorrow's once today's has ended. Before a day off, today's stays, greyed out.
+function planCard(now) {
+  const { child, days } = S.settings.timetable;
+  if (!hasPlan(days)) return '';
+  const next = nextPlanDay(days, S.today, now);
+  const { offset, entries } = next.offset < 2 ? next : { offset: 0, entries: days[weekdayOf(S.today)] };
+  return wallCard(`${child || 'Plan'} ${offset ? 'jutro' : 'dziś'}`, entries.map((e) => planEntry(e, offset === 0, now)), 'Dziś bez zajęć.', 'plan');
+}
+
 // Everything on one screen, read from across the room. Lists that do not fit end with "+N więcej".
 function wallView() {
-  const weekEnd = addDays(S.today, 7);
+  const weekEnd = addDays(S.today, 6);
   const data = loadEvents(S.today, weekEnd);
   const byDay = dayEntries(S.today, weekEnd, data?.events || []);
   const now = nowHM();
   const over = (e) => e.end && e.end <= `${S.today}T${now}`;
   const eventsOn = (day) => (byDay.get(day) || []).filter((e) => e.kind === 'event' && !over(e)).map(entryHtml);
-  // Today has its own card, so the week starts tomorrow. Each day with events opens with its name.
-  const week = Array.from({ length: 7 }, (_, i) => addDays(S.today, i + 1)).flatMap((day) => {
+  const ready = data && !data.errors?.length;
+  // Each day with events opens with its name. Today is always there, so an empty one is not mistaken for tomorrow.
+  const week = Array.from({ length: 7 }, (_, i) => addDays(S.today, i)).flatMap((day) => {
     const list = eventsOn(day);
+    if (day === S.today && ready && !list.length) list.push(html`<span class="muted">Nic więcej na dziś.</span>`);
     return list.length ? [{ day: cap(dayLabel(day)) }, ...list] : [];
   });
   const attention = attentionList().map((a) => html`<div class="wall-due" data-status="${a.rank === RANK.overdue ? 'overdue' : 'soon'}">
     <span class="what">${a.kind === 'task' ? a.t.title : a.p.name}</span>
     <span class="due">${a.kind === 'task' ? dueText(a.t.schedule) : [partText(a.p), a.p.schedule.stock !== 'ok' ? stockText(a.p) : null].filter(Boolean).join(' · ')}</span>
   </div>`);
-  const school = nextSchoolDay();
-  const nothing = data === null ? 'Wczytuję kalendarz…' : data.errors?.length ? 'Nie udało się wczytać kalendarza.' : 'Nic nie zaplanowano.';
+  const nothing = data === null ? 'Wczytuję kalendarz…' : 'Nie udało się wczytać kalendarza.';
   return html`<div class="wall">
     <header class="wall-top">
       <div><time class="wall-clock">${now}</time><p class="wall-date">${longToday()}</p></div>
@@ -1342,10 +1353,8 @@ function wallView() {
     ${wasteAlert({ bigOnly: true })}
     ${statusRow()}
     <div class="wall-cards">
-      ${wallCard('Dziś', eventsOn(S.today), nothing)}
-      ${wallCard('Najbliższe 7 dni', week, nothing, true)}
-      ${school && school.offset < 2 ? wallCard(`Lekcje ${school.offset ? 'jutro' : 'dziś'}`, school.lessons.map((l) => html`<div class="entry lesson">
-        <span class="time">${l.start || `${l.n}.`}</span><i class="dot"></i><span class="what">${l.subject}</span></div>`)) : ''}
+      ${wallCard('Najbliższe 7 dni', week, nothing, 'wide')}
+      ${planCard(now)}
       ${wallCard('Wymaga uwagi', attention, 'Wszystko w porządku.')}
     </div>
     <footer class="wall-foot">
@@ -1465,51 +1474,28 @@ function healthView() {
 
 /* ---------- school timetable ---------- */
 
-const SCHOOL_DAYS = [1, 2, 3, 4, 5];
 const timetable = () => S.settings.timetable;
-const weekdayOf = (day) => ((parseDay(day).getUTCDay() + 6) % 7) + 1; // 1 = Monday … 7 = Sunday
 const nowHM = () => new Date().toTimeString().slice(0, 5);
 
-function lessonsOn(weekday) {
-  const t = timetable();
-  return (t.days[weekday] || [])
-    .map((subject, i) => ({ n: i + 1, subject, ...t.bells[i] }))
-    .filter((l) => l.subject);
-}
-
-// Today's lessons until the last one ends, then the next school day's.
-function nextSchoolDay() {
-  for (let offset = 0; offset < 8; offset++) {
-    const day = addDays(S.today, offset);
-    const lessons = lessonsOn(weekdayOf(day));
-    if (!lessons.length) continue;
-    const lastEnd = lessons[lessons.length - 1].end;
-    if (offset === 0 && lastEnd && nowHM() >= lastEnd) continue;
-    return { day, offset, lessons };
-  }
-  return null;
-}
-
-const dayName = (weekday) => fmtDate(addDays('2024-01-01', weekday - 1), { weekday: 'long' });
-const dayShort = (weekday) => cap(fmtDate(addDays('2024-01-01', weekday - 1), { weekday: 'short' }));
+const planEntry = (e, isToday, now) => {
+  const state = !isToday || !e.start || !e.end ? '' : now >= e.end ? 'past' : now >= e.start ? 'now' : '';
+  return html`<div class="entry lesson ${state}"><span class="time">${hours(e)}</span><i class="dot"></i><span class="what">${e.what}</span></div>`;
+};
 
 function lessonsPanel() {
-  const next = nextSchoolDay();
-  if (!next) return '';
-  const t = timetable();
-  const when = next.offset === 0 ? 'dziś' : next.offset === 1 ? 'jutro' : `w ${dayName(weekdayOf(next.day))}`;
   const now = nowHM();
+  const next = nextPlanDay(timetable().days, S.today, now);
+  if (!next) return '';
+  const when = next.offset === 0 ? 'dziś' : next.offset === 1 ? 'jutro' : fmtDate(next.day, { weekday: 'long' });
   return html`<section class="panel" style="margin-top:24px">
-    <header><h2>Lekcje ${when}</h2><a class="btn small ghost" href="#/school">${t.child || 'Plan lekcji'}</a></header>
-    <ul class="agenda lessons"><li class="day">${next.lessons.map((l) => html`<div class="entry lesson ${next.offset === 0 && l.start && l.end && now >= l.start && now < l.end ? 'now' : ''}">
-      <span class="time">${l.start || `${l.n}.`}</span><i class="dot"></i><span class="what">${l.subject}</span>
-    </div>`)}</li></ul>
+    <header><h2>Plan: ${when}</h2><a class="btn small ghost" href="#/school">${timetable().child || 'Plan lekcji'}</a></header>
+    <ul class="agenda lessons"><li class="day">${next.entries.map((e) => planEntry(e, next.offset === 0, now))}</li></ul>
   </section>`;
 }
 
 function schoolView() {
   const t = timetable();
-  const empty = !t.bells.length;
+  const empty = !hasPlan(t.days);
   const photo = S.files.timetable;
   const todayWd = weekdayOf(S.today);
   const now = nowHM();
@@ -1523,58 +1509,42 @@ function schoolView() {
     <input id="tt-photo" type="file" accept="image/*" hidden data-change="tt-photo">
     ${photo ? html`<a href="api/files/timetable?v=${encodeURIComponent(photo)}" target="_blank" rel="noopener">
         <img src="api/files/timetable?v=${encodeURIComponent(photo)}" alt="Zdjęcie planu lekcji" loading="lazy"></a>`
-      : html`<p class="empty">Zrób zdjęcie planu telefonem i dodaj je tutaj. Możesz też wysłać je Claude'owi w czacie, a wpisze plan do tabeli.</p>`}
+      : html`<p class="empty">Zrób zdjęcie planu telefonem i dodaj je tutaj. Możesz też wysłać je Claude'owi w czacie, a przygotuje plan do wklejenia.</p>`}
   </section>`;
 
   if (schoolEdit) {
-    const rows = Math.max(t.bells.length + 1, 8);
-    const cell = (wd, i) => t.days[wd]?.[i] ?? '';
     return html`<header class="page-head">
       <div><p class="eyebrow">Edycja</p><h1>Plan lekcji</h1></div>
       <div class="actions"><button class="btn ghost" data-act="school-cancel">Anuluj</button><button class="btn primary" data-act="school-save">Zapisz plan</button></div>
     </header>
     <form id="tt-form" class="panel" novalidate>
-      <div class="fields" style="padding-top:16px">${fieldHtml({ name: 'tt-child', label: 'Imię dziecka', half: true, placeholder: 'np. Ola' }, t.child)}</div>
-      <div class="table-wrap"><table class="tt tt-edit">
-        <thead><tr><th>Nr</th><th>Od</th><th>Do</th>${SCHOOL_DAYS.map((d) => html`<th>${dayShort(d)}</th>`)}</tr></thead>
-        <tbody>${Array.from({ length: rows }, (_, i) => html`<tr data-row="${i}">
-          <td class="n num">${i + 1}</td>
-          <td><input id="tt-s-${i}" name="start" type="time" value="${t.bells[i]?.start || ''}" aria-label="Lekcja ${i + 1}: początek"></td>
-          <td><input id="tt-e-${i}" name="end" type="time" value="${t.bells[i]?.end || ''}" aria-label="Lekcja ${i + 1}: koniec"></td>
-          ${SCHOOL_DAYS.map((d) => html`<td><input id="tt-${d}-${i}" name="d${d}" value="${cell(d, i)}" aria-label="${dayName(d)}, lekcja ${i + 1}"></td>`)}
-        </tr>`)}</tbody>
-      </table></div>
-      <p class="note">Puste wiersze na końcu zostaną pominięte. Godziny wpisujesz raz, bo dzwonki są takie same każdego dnia.</p>
+      <div class="fields" style="padding-top:16px">
+        ${fieldHtml({ name: 'tt-child', label: 'Imię dziecka', half: true, placeholder: 'np. Ola' }, t.child)}
+        <div class="field"><label for="tt-plan">Plan tygodnia</label>
+          <textarea id="tt-plan" name="tt-plan" rows="18" spellcheck="false" placeholder="${'Poniedziałek\n8:00–12:35 Lekcje\n16:00–17:00 Basen\n\nWtorek\n8:55–13:20 Lekcje'}">${planText(t.days)}</textarea>
+          <span class="hint">Najpierw dzień, pod nim zajęcia: godziny i nazwa, każde w osobnym wierszu. Możesz wkleić cały plan naraz.</span></div>
+      </div>
     </form>`;
   }
 
+  const shown = WEEKDAYS.map((name, i) => ({ name, wd: i + 1, entries: t.days[i + 1] })).filter((d) => d.wd <= 5 || d.entries.length);
   return html`<header class="page-head">
     <div><p class="eyebrow">${t.child || 'Szkoła'}</p><h1>Plan lekcji</h1></div>
     <div class="actions"><button class="btn ${empty ? 'primary' : ''}" data-act="school-edit">${empty ? 'Wpisz plan' : 'Edytuj plan'}</button></div>
   </header>
   ${empty ? html`<div class="panel empty">Planu jeszcze nie ma. Wpisz go ręcznie albo dodaj zdjęcie poniżej i wyślij je Claude'owi w czacie.</div>`
-    : html`<section class="panel"><div class="table-wrap"><table class="tt">
-      <thead><tr><th>Nr</th><th>Godziny</th>${SCHOOL_DAYS.map((d) => html`<th class="${d === todayWd ? 'today' : ''}">${dayShort(d)}</th>`)}</tr></thead>
-      <tbody>${t.bells.map((b, i) => {
-        const current = b.start && b.end && now >= b.start && now < b.end;
-        return html`<tr>
-          <td class="n num">${i + 1}</td>
-          <td class="hours num">${b.start ? `${b.start}–${b.end}` : '—'}</td>
-          ${SCHOOL_DAYS.map((d) => html`<td class="${d === todayWd ? 'today' : ''} ${d === todayWd && current ? 'now' : ''}">${t.days[d][i] || ''}</td>`)}
-        </tr>`;
-      })}</tbody>
-    </table></div></section>`}
+    : html`<div class="tt-days">${shown.map((d) => html`<section class="panel ${d.wd === todayWd ? 'today' : ''}">
+        <header><h2>${d.name}</h2></header>
+        ${d.entries.length ? html`<div class="lessons">${d.entries.map((e) => planEntry(e, d.wd === todayWd, now))}</div>` : html`<p class="note">Bez zajęć.</p>`}
+      </section>`)}</div>`}
   <div style="margin-top:24px">${photoPanel}</div>`;
 }
 
 function readTimetableForm() {
   const form = $('#tt-form');
-  const rows = [...form.querySelectorAll('tr[data-row]')];
-  return {
-    child: form.elements['tt-child'].value,
-    bells: rows.map((r) => ({ start: r.querySelector('[name=start]').value, end: r.querySelector('[name=end]').value })),
-    days: Object.fromEntries(SCHOOL_DAYS.map((d) => [d, rows.map((r) => r.querySelector(`[name=d${d}]`).value)])),
-  };
+  const { days, errors } = parsePlan(form.elements['tt-plan'].value);
+  if (errors.length) throw new Error(errors[0]);
+  return { child: form.elements['tt-child'].value, days };
 }
 
 // Phone photos are large; shrink to 2000px on the long side before uploading.
@@ -2130,7 +2100,7 @@ let retryTimer;
 async function refresh() {
   clearTimeout(retryTimer);
   try {
-    if ($('#dialog').open) return;
+    if ($('#dialog').open || $('#tt-form')) return; // something is being typed
     const before = S;
     S = await api('GET', 'api/state');
     offlineSince = null;

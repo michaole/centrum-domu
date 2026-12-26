@@ -17,7 +17,8 @@ Działa jako dodatek do Home Assistanta albo samodzielnie na dowolnym komputerze
 - **Ogród**: zadania ogrodowe z szybkim dodawaniem typowych prac (koszenie, podlewanie, nawożenie, żywopłot, zazimowanie…).
 - **Zdrowie**: wizyty, szczepienia i badania dla każdego domownika, z filtrem po osobie,
   gotowymi wzorami (stomatolog co 6 miesięcy, okulista co rok, szczepienie na grypę…) i historią.
-- **Plan lekcji**: tygodniowy plan z godzinami dzwonków, zaznaczoną bieżącą lekcją i zdjęciem planu z telefonu.
+- **Plan lekcji**: lekcje i zajęcia dodatkowe z godzinami osobno dla każdego dnia, wpisane lub wklejone jako zwykły tekst,
+  z zaznaczonym tym, co trwa teraz, i zdjęciem planu z telefonu.
 - **Rzeczy**: samochód, dom, ekspres… każda z własnymi zadaniami, częściami, przebiegiem i historią.
 - **Części**: materiały eksploatacyjne ze wskaźnikiem zużycia, zapasem i listą zakupów.
 - **Rozliczenia**: wspólne wydatki dwóch osób (po połowie albo w całości za drugą), bieżące saldo i zapis zwrotu.
@@ -79,9 +80,9 @@ oraz podpowiedź, czy wietrzyć i do której (albo od której) godziny. Źródł
 
 ### Ekran na ścianę
 
-Przycisk **Tryb na ścianę** na ekranie „Dziś” włącza duże kafelki bez przewijania (adres `#/wall`): dziś,
-najbliższe 7 dni z kalendarza, lekcje i sprawy wymagające uwagi. Urządzenie
-zapamiętuje ten tryb. Nocą (domyślnie 22:00–6:00, godziny w Ustawieniach) ekran jest przyciemniony, a dotknięcie
+Przycisk **Tryb na ścianę** na ekranie „Dziś” włącza duże kafelki bez przewijania (adres `#/wall`):
+najbliższe 7 dni z kalendarza (od dziś), plan dziecka na dziś (po ostatnich zajęciach na jutro) i sprawy
+wymagające uwagi. Urządzenie zapamiętuje ten tryb. Nocą (domyślnie 22:00–6:00, godziny w Ustawieniach) ekran jest przyciemniony, a dotknięcie
 rozjaśnia go na minutę. Po aktualizacji panelu ekran odświeża się sam. „Pełny panel” w rogu wyłącza tryb.
 
 Na iPadzie bez paska bocznego HA: w dodatku → Konfiguracja → Sieć wpisz port `4300`, otwórz w Safari

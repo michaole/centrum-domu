@@ -1,5 +1,6 @@
 import { taskSchedule, partSchedule, localToday, addDays, addInterval } from '../shared/schedule.js';
 import { PACKING_TEMPLATES, sameName, splitItems } from '../shared/packing.js';
+import { WEEKDAYS, cleanClock } from '../shared/timetable.js';
 import { appendExpense, expenseRow, resolvePath } from './budget.js';
 
 const COLUMNS = {
@@ -21,27 +22,23 @@ export function settlementShare(e) {
   return e.paid_by === 'me' ? share : -share;
 }
 
-// School timetable: bell times per lesson number and a subject per weekday (1 = Monday … 5 = Friday).
-export const SCHOOL_DAYS = [1, 2, 3, 4, 5];
+// Before 0.7.0 every day shared one list of bell times, and days held only the subjects.
+function fromBells({ bells, days }) {
+  return Object.fromEntries(Object.entries(days || {}).map(([d, subjects]) => [d,
+    (Array.isArray(subjects) ? subjects : []).map((what, i) => ({ ...bells[i], what }))]));
+}
 
 export function cleanTimetable(t) {
-  const time = (v) => {
-    const m = /^(\d{1,2}):(\d{2})$/.exec(String(v ?? '').trim());
-    return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? `${m[1].padStart(2, '0')}:${m[2]}` : '';
-  };
   const text = (v, max) => String(v ?? '').trim().slice(0, max);
-  let bells = (Array.isArray(t?.bells) ? t.bells : []).slice(0, 14).map((b) => ({ start: time(b?.start), end: time(b?.end) }));
-  const days = {};
-  for (const d of SCHOOL_DAYS) {
-    const list = Array.isArray(t?.days?.[d]) ? t.days[d] : [];
-    days[d] = bells.map((_, i) => text(list[i], 60));
-  }
-  // Drop empty rows at the end so a half-filled editor doesn't leave blank lessons behind.
-  while (bells.length && !bells.at(-1).start && !bells.at(-1).end && SCHOOL_DAYS.every((d) => !days[d].at(-1))) {
-    bells = bells.slice(0, -1);
-    for (const d of SCHOOL_DAYS) days[d] = days[d].slice(0, -1);
-  }
-  return { child: text(t?.child, 40), bells, days };
+  const source = Array.isArray(t?.bells) ? fromBells(t) : t?.days;
+  const days = Object.fromEntries(WEEKDAYS.map((_, i) => {
+    const list = Array.isArray(source?.[i + 1]) ? source[i + 1] : [];
+    return [i + 1, list.map((e) => ({ start: cleanClock(e?.start), end: cleanClock(e?.end), what: text(e?.what, 80) }))
+      .filter((e) => e.what)
+      .sort((a, b) => (a.start || '99').localeCompare(b.start || '99'))
+      .slice(0, 20)];
+  }));
+  return { child: text(t?.child, 40), days };
 }
 
 export function settlementBalance(entries) {
@@ -165,6 +162,7 @@ export function createStore(db) {
     for (const { key, value } of all('SELECT key, value FROM settings')) {
       if (key in out) out[key] = JSON_SETTINGS.has(key) ? JSON.parse(value) : value;
     }
+    out.timetable = cleanTimetable(out.timetable); // may still be stored the way it was before 0.7.0
     return out;
   }
 
