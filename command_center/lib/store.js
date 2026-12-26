@@ -1,6 +1,7 @@
 import { taskSchedule, partSchedule, localToday, addDays, addInterval } from '../shared/schedule.js';
 import { PACKING_TEMPLATES, sameName, splitItems } from '../shared/packing.js';
 import { WEEKDAYS, cleanClock, cleanDay } from '../shared/timetable.js';
+import { cleanCountdownDate } from '../shared/countdown.js';
 import { appendExpense, expenseRow, resolvePath } from './budget.js';
 
 const COLUMNS = {
@@ -59,6 +60,7 @@ const SETTINGS_DEFAULTS = {
   partner_name: '',
   calendars: [],
   timetable: cleanTimetable({}),
+  countdown: [],           // birthdays, trips: { date, what }, see shared/countdown.js
   waste: cleanWaste({}),
   ha_entities: [],
   ha_names: {},            // entity id -> tile name chosen in the panel
@@ -68,7 +70,7 @@ const SETTINGS_DEFAULTS = {
   wall_night_to: '06:00',
 };
 
-const JSON_SETTINGS = new Set(['calendars', 'timetable', 'waste', 'ha_entities', 'ha_names']);
+const JSON_SETTINGS = new Set(['calendars', 'timetable', 'countdown', 'waste', 'ha_entities', 'ha_names']);
 const ENTITY_RE = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 function cleanNames(names) {
   return Object.fromEntries(Object.entries(names && typeof names === 'object' ? names : {})
@@ -82,6 +84,12 @@ function cleanEntities(list) {
 const cleanWeather = (v) => (/^weather\.[a-z0-9_]+$/.test(String(v ?? '').trim()) ? String(v).trim() : '');
 const cleanAir = (v) => (/^(off|sensor\.[a-z0-9_]+)$/.test(String(v ?? '').trim()) ? String(v).trim() : '');
 const cleanTime = (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v ?? '')) ? v : '');
+function cleanCountdown(list) {
+  return (Array.isArray(list) ? list : [])
+    .map((d) => ({ date: cleanCountdownDate(d?.date), what: String(d?.what ?? '').trim().slice(0, 40) }))
+    .filter((d) => d.date && d.what)
+    .slice(0, 30);
+}
 function cleanWaste(w) {
   return Object.fromEntries(['town', 'district', 'street', 'number'].map((k) => [k, String(w?.[k] ?? '').trim().slice(0, 80)]));
 }
@@ -192,6 +200,8 @@ export function createStore(db) {
         stmt.run(key, cleanTime(data[key]));
       } else if (key === 'waste') {
         stmt.run(key, JSON.stringify(cleanWaste(data.waste)));
+      } else if (key === 'countdown') {
+        stmt.run(key, JSON.stringify(cleanCountdown(data.countdown)));
       } else if (key === 'timetable') {
         stmt.run(key, JSON.stringify(cleanTimetable(data.timetable)));
       } else {
