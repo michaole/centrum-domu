@@ -133,18 +133,17 @@ test('timetable is cleaned up and the photo is stored', async () => {
   const { cleanTimetable } = await import('../lib/store.js');
   const t = cleanTimetable({
     child: '  Ola ',
-    bells: [{ start: '8:00', end: '08:45' }, { start: '8:55', end: '25:00' }, { start: '', end: '' }],
-    days: { 1: ['Matematyka', ' Polski '], 3: ['WF'], 5: ['', '', ''] },
+    days: { 1: [{ start: '16:00', end: '17:00', what: 'Basen' }, { start: '8:00', end: '25:00', what: ' Lekcje ' }, { what: '' }] },
   });
   assert.equal(t.child, 'Ola');
-  assert.deepEqual(t.bells, [{ start: '08:00', end: '08:45' }, { start: '08:55', end: '' }]);
-  assert.deepEqual(t.days[1], ['Matematyka', 'Polski']);
-  assert.deepEqual(t.days[2], ['', '']);
-  assert.deepEqual(t.days[3], ['WF', '']);
+  assert.deepEqual(t.days[1], [{ start: '08:00', end: '', what: 'Lekcje' }, { start: '16:00', end: '17:00', what: 'Basen' }]);
+  assert.deepEqual(t.days[7], []);
 
-  const store = fresh();
-  store.saveSettings({ timetable: { child: 'Ola', bells: [{ start: '08:00', end: '08:45' }], days: { 2: ['Angielski'] } } });
-  assert.equal(store.settings().timetable.days[2][0], 'Angielski');
+  const db = openDb(':memory:');
+  const store = createStore(db);
+  const old = { child: 'Ola', bells: [{ start: '08:00', end: '08:45' }, { start: '08:55', end: '09:40' }], days: { 2: ['', 'Angielski'] } };
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run('timetable', JSON.stringify(old));
+  assert.deepEqual(store.settings().timetable.days[2], [{ start: '08:55', end: '09:40', what: 'Angielski' }]);
   store.putFile('timetable', 'image/jpeg', Buffer.from([0xff, 0xd8, 0xff]));
   assert.ok(store.state('2026-10-04').files.timetable);
   assert.equal(Buffer.from(store.getFile('timetable').data).length, 3);
