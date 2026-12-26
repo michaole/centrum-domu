@@ -132,6 +132,17 @@ const READ_RETRY_MS = [500, 2000];
 const OFFLINE = 'Brak połączenia z panelem. Sprawdź Wi-Fi.';
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// AbortSignal.timeout() would do, but iPads that stay on iPadOS 15 do not have it.
+async function fetchInTime(url, options) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), READ_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...options, signal: abort.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // fetch() itself rejects only when no answer came (Safari then says just "Load failed").
 // A tablet waking up often loses its first request, so reads get two more tries;
 // writes do not, because the first one may have been saved.
@@ -139,7 +150,7 @@ async function request(url, options) {
   const read = options.method === 'GET';
   for (let i = 0; ; i++) {
     try {
-      return await fetch(url, read ? { ...options, signal: AbortSignal.timeout(READ_TIMEOUT_MS) } : options);
+      return await (read ? fetchInTime(url, options) : fetch(url, options));
     } catch {
       if (!read || i >= READ_RETRY_MS.length) throw Object.assign(new Error(OFFLINE), { offline: true });
       await pause(READ_RETRY_MS[i]);
@@ -1472,7 +1483,7 @@ function nextSchoolDay() {
     const day = addDays(S.today, offset);
     const lessons = lessonsOn(weekdayOf(day));
     if (!lessons.length) continue;
-    const lastEnd = lessons.at(-1).end;
+    const lastEnd = lessons[lessons.length - 1].end;
     if (offset === 0 && lastEnd && nowHM() >= lastEnd) continue;
     return { day, offset, lessons };
   }

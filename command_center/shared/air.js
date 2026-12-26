@@ -29,7 +29,7 @@ export function airLevel({ pm25, pm10 }) {
 // the air first turns from good to worse or the other way round.
 export function airNow(hours, now) {
   const known = hours.filter((h) => airLevel(h) != null);
-  const current = known.findLast((h) => h.at <= now && now - h.at < 60 * 60_000);
+  const current = known.filter((h) => h.at <= now && now - h.at < 60 * 60_000).pop();
   if (!current) return null;
   const good = (h) => airLevel(h) <= GOOD;
   const change = known.find((h) => h.at > now && h.at <= now + AHEAD_MS && good(h) !== good(current));
