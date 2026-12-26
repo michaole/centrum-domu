@@ -2,7 +2,7 @@ import { addDays, addMonths, parseDay, daysBetween, RANK, UNITS } from './shared
 import { isNight, wasteNotice } from './shared/wall.js';
 import { PACKING_TEMPLATES, sortLists } from './shared/packing.js';
 import { AIR_LEVELS, airAdvice, airLevel } from './shared/air.js';
-import { WEEKDAYS, hasPlan, hours, nextPlanDay, parsePlan, planText, weekdayOf } from './shared/timetable.js';
+import { WEEKDAYS, dayOff, hasPlan, hours, nextPlanDay, offRange, offText, parseOff, parsePlan, planText, weekdayOf } from './shared/timetable.js';
 import { isGarage, tileName } from './shared/tiles.js';
 
 /* ---------- tiny helpers ---------- */
@@ -1318,11 +1318,12 @@ const wallCard = (title, items, empty, kind = '') => html`<section class="wall-c
 
 // Today's plan, or tomorrow's once today's has ended. Before a day off, today's stays, greyed out.
 function planCard(now) {
-  const { child, days } = S.settings.timetable;
+  const { child, days, off } = S.settings.timetable;
   if (!hasPlan(days)) return '';
-  const next = nextPlanDay(days, S.today, now);
-  const { offset, entries } = next.offset < 2 ? next : { offset: 0, entries: days[weekdayOf(S.today)] };
-  return wallCard(`${child || 'Plan'} ${offset ? 'jutro' : 'dziś'}`, entries.map((e) => planEntry(e, offset === 0, now)), 'Dziś bez zajęć.', 'plan');
+  const free = dayOff(off, S.today);
+  const next = nextPlanDay(S.settings.timetable, S.today, now);
+  const { offset, entries } = next && next.offset < 2 ? next : { offset: 0, entries: free ? [] : days[weekdayOf(S.today)] };
+  return wallCard(`${child || 'Plan'} ${offset ? 'jutro' : 'dziś'}`, entries.map((e) => planEntry(e, offset === 0, now)), free ? `Wolne: ${free}.` : 'Dziś bez zajęć.', 'plan');
 }
 
 // Everything on one screen, read from across the room. Lists that do not fit end with "+N więcej".
@@ -1484,9 +1485,9 @@ const planEntry = (e, isToday, now) => {
 
 function lessonsPanel() {
   const now = nowHM();
-  const next = nextPlanDay(timetable().days, S.today, now);
+  const next = nextPlanDay(timetable(), S.today, now);
   if (!next) return '';
-  const when = next.offset === 0 ? 'dziś' : next.offset === 1 ? 'jutro' : fmtDate(next.day, { weekday: 'long' });
+  const when = next.offset === 0 ? 'dziś' : next.offset === 1 ? 'jutro' : fmtDate(next.day, next.offset < 7 ? { weekday: 'long' } : { weekday: 'long', day: 'numeric', month: 'long' });
   return html`<section class="panel" style="margin-top:24px">
     <header><h2>Plan: ${when}</h2><a class="btn small ghost" href="#/school">${timetable().child || 'Plan lekcji'}</a></header>
     <ul class="agenda lessons"><li class="day">${next.entries.map((e) => planEntry(e, next.offset === 0, now))}</li></ul>
@@ -1497,8 +1498,10 @@ function schoolView() {
   const t = timetable();
   const empty = !hasPlan(t.days);
   const photo = S.files.timetable;
-  const todayWd = weekdayOf(S.today);
+  const free = dayOff(t.off, S.today);
+  const todayWd = free ? 0 : weekdayOf(S.today);
   const now = nowHM();
+  const breaks = t.off.filter((o) => o.to >= S.today);
   const photoPanel = html`<section class="panel school-photo">
     <header><h2>Zdjęcie planu</h2>
       <div class="actions">
@@ -1523,6 +1526,9 @@ function schoolView() {
         <div class="field"><label for="tt-plan">Plan tygodnia</label>
           <textarea id="tt-plan" name="tt-plan" rows="18" spellcheck="false" placeholder="${'Poniedziałek\n8:00–12:35 Lekcje\n16:00–17:00 Basen\n\nWtorek\n8:55–13:20 Lekcje'}">${planText(t.days)}</textarea>
           <span class="hint">Najpierw dzień, pod nim zajęcia: godziny i nazwa, każde w osobnym wierszu. Możesz wkleić cały plan naraz.</span></div>
+        <div class="field"><label for="tt-off">Dni wolne od szkoły</label>
+          <textarea id="tt-off" name="tt-off" rows="6" spellcheck="false" placeholder="18.01.2027–31.01.2027 Ferie zimowe">${offText(t.off)}</textarea>
+          <span class="hint">Przerwy, ferie i dni wolne szkoły: data albo daty od–do i nazwa, każde w osobnym wierszu. Święta państwowe panel zna sam. W dni wolne plan nie pokazuje żadnych zajęć.</span></div>
       </div>
     </form>`;
   }
@@ -1537,14 +1543,22 @@ function schoolView() {
         <header><h2>${d.name}</h2></header>
         ${d.entries.length ? html`<div class="lessons">${d.entries.map((e) => planEntry(e, d.wd === todayWd, now))}</div>` : html`<p class="note">Bez zajęć.</p>`}
       </section>`)}</div>`}
+  ${empty ? '' : html`<section class="panel" style="margin-top:24px">
+    <header><h2>Dni wolne</h2></header>
+    ${free ? html`<p class="note">Dziś wolne: ${free}.</p>` : ''}
+    ${breaks.length ? html`<p class="note">${breaks.map((o, i) => html`${i ? html`<br>` : ''}${offRange(o)} · ${o.what}`)}</p>` : ''}
+    <p class="note muted">Święta państwowe są uwzględniane same.${breaks.length ? '' : ' Ferie i przerwy dopiszesz w „Edytuj plan”.'}</p>
+  </section>`}
   <div style="margin-top:24px">${photoPanel}</div>`;
 }
 
 function readTimetableForm() {
   const form = $('#tt-form');
   const { days, errors } = parsePlan(form.elements['tt-plan'].value);
-  if (errors.length) throw new Error(errors[0]);
-  return { child: form.elements['tt-child'].value, days };
+  const free = parseOff(form.elements['tt-off'].value);
+  const error = errors[0] || free.errors[0];
+  if (error) throw new Error(error);
+  return { child: form.elements['tt-child'].value, days, off: free.off };
 }
 
 // Phone photos are large; shrink to 2000px on the long side before uploading.
