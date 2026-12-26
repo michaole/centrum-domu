@@ -18,7 +18,8 @@ Działa jako dodatek do Home Assistanta albo samodzielnie na dowolnym komputerze
 - **Zdrowie**: wizyty, szczepienia i badania dla każdego domownika, z filtrem po osobie,
   gotowymi wzorami (stomatolog co 6 miesięcy, okulista co rok, szczepienie na grypę…) i historią.
 - **Plan lekcji**: lekcje i zajęcia dodatkowe z godzinami osobno dla każdego dnia, wpisane lub wklejone jako zwykły tekst,
-  z zaznaczonym tym, co trwa teraz, i zdjęciem planu z telefonu.
+  z zaznaczonym tym, co trwa teraz, i zdjęciem planu z telefonu. W ferie, przerwy (wpisane z datami) i święta państwowe
+  (panel zna je sam) plan nie pokazuje zajęć.
 - **Rzeczy**: samochód, dom, ekspres… każda z własnymi zadaniami, częściami, przebiegiem i historią.
 - **Części**: materiały eksploatacyjne ze wskaźnikiem zużycia, zapasem i listą zakupów.
 - **Rozliczenia**: wspólne wydatki dwóch osób (po połowie albo w całości za drugą), bieżące saldo i zapis zwrotu.

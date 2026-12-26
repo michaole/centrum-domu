@@ -138,6 +138,9 @@ test('timetable is cleaned up and the photo is stored', async () => {
   assert.equal(t.child, 'Ola');
   assert.deepEqual(t.days[1], [{ start: '08:00', end: '', what: 'Lekcje' }, { start: '16:00', end: '17:00', what: 'Basen' }]);
   assert.deepEqual(t.days[7], []);
+  assert.deepEqual(t.off, []);
+  assert.deepEqual(cleanTimetable({ off: [{ from: '2027-01-18', to: '2027-01-31', what: 'Ferie' }, { from: '2027-02-31', to: '2027-03-01' }] }).off,
+    [{ from: '2027-01-18', to: '2027-01-31', what: 'Ferie' }]);
 
   const db = openDb(':memory:');
   const store = createStore(db);

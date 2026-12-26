@@ -1,6 +1,6 @@
 import { taskSchedule, partSchedule, localToday, addDays, addInterval } from '../shared/schedule.js';
 import { PACKING_TEMPLATES, sameName, splitItems } from '../shared/packing.js';
-import { WEEKDAYS, cleanClock } from '../shared/timetable.js';
+import { WEEKDAYS, cleanClock, cleanDay } from '../shared/timetable.js';
 import { appendExpense, expenseRow, resolvePath } from './budget.js';
 
 const COLUMNS = {
@@ -38,7 +38,12 @@ export function cleanTimetable(t) {
       .sort((a, b) => (a.start || '99').localeCompare(b.start || '99'))
       .slice(0, 20)];
   }));
-  return { child: text(t?.child, 40), days };
+  const off = (Array.isArray(t?.off) ? t.off : [])
+    .map((o) => ({ from: cleanDay(o?.from), to: cleanDay(o?.to), what: text(o?.what, 80) || 'Dzień wolny' }))
+    .filter((o) => o.from && o.to >= o.from)
+    .sort((a, b) => a.from.localeCompare(b.from))
+    .slice(0, 60);
+  return { child: text(t?.child, 40), days, off };
 }
 
 export function settlementBalance(entries) {
