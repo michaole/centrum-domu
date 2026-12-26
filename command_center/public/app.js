@@ -1316,12 +1316,12 @@ const wallCard = (title, items, empty, kind = '') => html`<section class="wall-c
   ${items.length ? html`<ul>${items.map((i) => (i.day ? html`<li class="wall-day">${i.day}</li>` : html`<li>${i}</li>`))}</ul>` : html`<p class="muted">${empty}</p>`}
 </section>`;
 
-// Today's plan, or tomorrow's once today's has ended. A day off is said outright.
+// Today's plan, or tomorrow's once today's has ended. Before a day off, today's stays, greyed out.
 function planCard(now) {
   const { child, days } = S.settings.timetable;
   if (!hasPlan(days)) return '';
   const next = nextPlanDay(days, S.today, now);
-  const { offset, entries } = next.offset < 2 ? next : { offset: 0, entries: [] };
+  const { offset, entries } = next.offset < 2 ? next : { offset: 0, entries: days[weekdayOf(S.today)] };
   return wallCard(`${child || 'Plan'} ${offset ? 'jutro' : 'dziś'}`, entries.map((e) => planEntry(e, offset === 0, now)), 'Dziś bez zajęć.', 'plan');
 }
 
