@@ -1,6 +1,6 @@
 {
   "name": "centrum-domu",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "description": "Self-hosted household command center: calendar, reminders, car and house service, appliance parts.",
   "type": "module",
