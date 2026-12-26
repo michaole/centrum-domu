@@ -83,7 +83,9 @@ oraz podpowiedź, czy wietrzyć i do której (albo od której) godziny. Źródł
 
 Przycisk **Tryb na ścianę** na ekranie „Dziś” włącza duże kafelki bez przewijania (adres `#/wall`):
 najbliższe 7 dni z kalendarza (od dziś), plan dziecka na dziś (po ostatnich zajęciach na jutro) i sprawy
-wymagające uwagi. Urządzenie zapamiętuje ten tryb. Nocą (domyślnie 22:00–6:00, godziny w Ustawieniach) ekran jest przyciemniony, a dotknięcie
+wymagające uwagi. Nad nimi panel odlicza dni do ferii i wakacji (z dni wolnych w planie lekcji) oraz do urodzin
+i wyjazdów wpisanych w Ustawieniach → Ekran na ścianę → Odliczanie, np. `3.05 Urodziny Oli` (co rok) albo
+`12.07.2027 Wyjazd nad morze`. Urządzenie zapamiętuje ten tryb. Nocą (domyślnie 22:00–6:00, godziny w Ustawieniach) ekran jest przyciemniony, a dotknięcie
 rozjaśnia go na minutę. Po aktualizacji panelu ekran odświeża się sam. „Pełny panel” w rogu wyłącza tryb.
 
 Na iPadzie bez paska bocznego HA: w dodatku → Konfiguracja → Sieć wpisz port `4300`, otwórz w Safari

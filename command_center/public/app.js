@@ -3,6 +3,7 @@ import { isNight, wasteNotice } from './shared/wall.js';
 import { PACKING_TEMPLATES, sortLists } from './shared/packing.js';
 import { AIR_LEVELS, airAdvice, airLevel } from './shared/air.js';
 import { WEEKDAYS, dayOff, hasPlan, hours, nextPlanDay, offRange, offText, parseOff, parsePlan, planText, weekdayOf } from './shared/timetable.js';
+import { countdownText, countdowns, parseCountdown } from './shared/countdown.js';
 import { isGarage, tileName } from './shared/tiles.js';
 
 /* ---------- tiny helpers ---------- */
@@ -1326,6 +1327,16 @@ function planCard(now) {
   return wallCard(`${child || 'Plan'} ${offset ? 'jutro' : 'dziś'}`, entries.map((e) => planEntry(e, offset === 0, now)), free ? `Wolne: ${free}.` : 'Dziś bez zajęć.', 'plan');
 }
 
+// The nearest breaks, birthdays and trips. More than five would not be readable from across the room.
+function countdownRow() {
+  const list = countdowns(S.settings.countdown, S.settings.timetable.off, S.today).slice(0, 5);
+  if (!list.length) return '';
+  const when = (c) => (c.left ? `jeszcze ${count(c.left, W.day)}` : c.days === 0 ? 'dziś!' : c.days === 1 ? 'jutro' : `za ${count(c.days, W.day)}`);
+  return html`<section class="wall-countdown" aria-label="Odliczanie">
+    ${list.map((c) => html`<div class="${c.days ? '' : 'on'}"><span class="what">${c.what}</span><strong>${when(c)}</strong></div>`)}
+  </section>`;
+}
+
 // Everything on one screen, read from across the room. Lists that do not fit end with "+N więcej".
 function wallView() {
   const weekEnd = addDays(S.today, 6);
@@ -1353,6 +1364,7 @@ function wallView() {
     </header>
     ${wasteAlert({ bigOnly: true })}
     ${statusRow()}
+    ${countdownRow()}
     <div class="wall-cards">
       ${wallCard('Najbliższe 7 dni', week, nothing, 'wide')}
       ${planCard(now)}
@@ -1925,6 +1937,9 @@ function settingsView() {
       <div class="fields">
         ${fieldHtml({ name: 'wall_night_from', label: 'Przyciemniaj od', type: 'time', half: true }, s.wall_night_from)}
         ${fieldHtml({ name: 'wall_night_to', label: 'Przyciemniaj do', type: 'time', half: true }, s.wall_night_to)}
+        <div class="field"><label for="countdown">Odliczanie</label>
+          <textarea id="countdown" name="countdown" rows="4" spellcheck="false" placeholder="${'3.05 Urodziny Oli\n12.07.2027 Wyjazd nad morze'}">${countdownText(s.countdown)}</textarea>
+          <span class="hint">Urodziny i wyjazdy, każde w osobnym wierszu. Data bez roku wraca co rok. Ferie i wakacje panel bierze sam z dni wolnych w planie lekcji.</span></div>
       </div>
       <div class="help">
         <p>Duże kafelki bez przewijania. Dotknięcie przyciemnionego ekranu rozjaśnia go na minutę. Puste godziny wyłączają przyciemnianie.</p>
@@ -2082,6 +2097,8 @@ document.addEventListener('submit', (e) => {
   weatherAt = 0;
   air = null;
   airAt = 0;
+  const countdown = parseCountdown(f.elements.countdown.value);
+  if (countdown.errors.length) return toast(countdown.errors[0], true);
   attempt(() => send('PUT', 'api/settings', {
     household: f.elements.household.value,
     currency: f.elements.currency.value.toUpperCase(),
@@ -2102,6 +2119,7 @@ document.addEventListener('submit', (e) => {
     ...(f.elements.ha_air && { ha_air: f.elements.ha_air.value }),
     wall_night_from: f.elements.wall_night_from.value,
     wall_night_to: f.elements.wall_night_to.value,
+    countdown: countdown.dates,
   }, 'Zapisano ustawienia'));
 });
 
